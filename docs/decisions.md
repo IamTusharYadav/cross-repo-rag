@@ -108,11 +108,34 @@ This document records the architectural decisions, trade-offs, and evidence behi
 * **Result**: see *Benchmark C* below — Recall@10 improves to 0.483 (the highest recorded), but MRR (0.185) and Recall@1 (0.067) are the worst of any configuration measured, and P95 latency is 12,361 ms.
 * **Latency assessment**: the cross-encoder is instantiated once, not per-query, so this is not a model-reload bug. The likely cause is unbatched, untruncated `CrossEncoder.predict()` calls over a wide candidate pool (up to `PRIMARY_POOL_LIMIT` + `EXPANSION_POOL_LIMIT` × detected repos, i.e. potentially 35–50 pairs per query) with each pair's chunk text going in at full length. This is a real, expected cost of cross-attention reranking at this pool size and precision, not a defect — but 12s is unusable for interactive use and needs addressing before this mode is production-viable: cap the pool fed to the cross-encoder, set `max_length` on `predict()`, and/or move inference to GPU.
 * **Ranking-quality assessment**: still open — see Decision 12. Recall@10 rising while MRR and Recall@1 fall is not automatically evidence the cross-encoder is wrong; it may be scoring pool members it wasn't given before (post-expansion) that the heuristic reranker never saw. This needs to be separated from the open dense/hybrid discrepancies below before drawing a conclusion either way.
+
+---
+
+## 11. Retrieval Benchmark Freeze Decision
+
+* **Context**: The retrieval benchmark has evaluated four progressively more sophisticated retrieval pipelines across a manually curated benchmark of 30 software engineering questions.
+* **Options Considered**:
+  1. Continue active retrieval architecture development and pipeline tuning.
+  2. Freeze retrieval architecture development at the current baseline to focus on the remaining RAG system components.
+* **Decision**: Option 2. Freeze retrieval architecture development after completing the current retrieval benchmark and continue development with the existing retrieval stack.
+* **Justification**: At this stage, additional retrieval experimentation is expected to provide diminishing returns compared to completing the remaining components of the RAG system. Future retrieval improvements will be tracked as Version 2 work.
+* **Findings**: The benchmarking process successfully identified:
+  * Strengths and weaknesses of each retrieval strategy.
+  * Recurring retrieval failure patterns.
+  * Benchmark dataset limitations.
+  * Future retrieval improvements.
+**Key Observations**:
+* **Dense retrieval** achieved the highest overall MRR and Recall@1.
+* **Hybrid retrieval** substantially improved repository coverage.
+* **AST chunking** produced the strongest Recall@10 while maintaining competitive ranking quality.
+* **Cross-Encoder reranking** increased retrieval latency by two orders of magnitude while reducing overall ranking metrics on the benchmark.
+* **Repository recall** reached approximately 98% for all hybrid-based pipelines, indicating repository-level retrieval is largely solved.
+
 ---
 
 ## Benchmark Results
 
-Both runs use the 30-question benchmark from Decision 5.
+All runs use the 30-question benchmark from Decision 5.
 
 ### Benchmark A — Dense-Only (pre-hybrid baseline, generated 2026-06-25)
 
@@ -152,3 +175,24 @@ This is the run referenced in Decision 6 — Recall@10 plateaus at 0.267 even wi
 | P95 Latency (ms) | 113.0 | 120.3 | 100.3 | 12,361.7 |
  
 Column-by-column status: the final column's high latency is explained (Decision 10 — unbatched cross-attention over a wide pool, not a reload bug) but its ranking-quality result is not yet interpretable on its own, because the **Dense Baseline** and **Hybrid** columns in this same run don't reconcile with Benchmarks A/B.
+
+
+### Benchmark D — Retrieval Stack Freeze (2025-06-02)
+
+| Metric Layer       |   Dense Baseline |   Hybrid (Dense + BM25 + RRF) |   Hybrid + AST |   Hybrid + Repo Expansion + Cross-Encoder |
+|:-------------------|-----------------:|------------------------------:|---------------:|------------------------------------------:|
+| Strict MRR         |        0.31085   |                     0.26818   |      0.294387  |                                 0.196886  |
+| Repository Recall  |        0.883333  |                     0.983333  |      0.983333  |                                 0.983333  |
+| Strict Recall@1    |        0.25      |                     0.183333  |      0.216667  |                                 0.0666667 |
+| Optional Recall@1  |        0.0833333 |                     0.0944444 |      0.0944444 |                                 0.113889  |
+| Weighted Recall@1  |        0.176113  |                     0.142999  |      0.160543  |                                 0.0817603 |
+| Strict Recall@3    |        0.35      |                     0.25      |      0.25      |                                 0.25      |
+| Optional Recall@3  |        0.152778  |                     0.202778  |      0.177778  |                                 0.155556  |
+| Weighted Recall@3  |        0.26869   |                     0.222002  |      0.212627  |                                 0.206467  |
+| Strict Recall@5    |        0.35      |                     0.283333  |      0.316667  |                                 0.283333  |
+| Optional Recall@5  |        0.186111  |                     0.217778  |      0.211111  |                                 0.188889  |
+| Weighted Recall@5  |        0.28119   |                     0.250237  |      0.273021  |                                 0.244608  |
+| Strict Recall@10   |        0.4       |                     0.366667  |      0.45      |                                 0.416667  |
+| Optional Recall@10 |        0.219444  |                     0.270556  |      0.278889  |                                 0.238889  |
+| Weighted Recall@10 |        0.320336  |                     0.324727  |      0.375331  |                                 0.338798  |
+| P95 Latency (ms)   |       94.2257    |                    99.6692    |     99.8832    |                             12692.9       |
