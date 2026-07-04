@@ -208,7 +208,7 @@
             "qdrant-client/qdrant_client/local/distances.py"
         ],
         "optional_files": [
-            "qdrant-client/qdrant_client/conversions/common_types.py",
+            "qdrant-client/qdrant_client/conversions/common_types.py"
         ]
     },
     {

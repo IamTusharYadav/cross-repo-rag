@@ -124,12 +124,12 @@ This document records the architectural decisions, trade-offs, and evidence behi
   * Recurring retrieval failure patterns.
   * Benchmark dataset limitations.
   * Future retrieval improvements.
-**Key Observations**:
-* **Dense retrieval** achieved the highest overall MRR and Recall@1.
-* **Hybrid retrieval** substantially improved repository coverage.
-* **AST chunking** produced the strongest Recall@10 while maintaining competitive ranking quality.
-* **Cross-Encoder reranking** increased retrieval latency by two orders of magnitude while reducing overall ranking metrics on the benchmark.
-* **Repository recall** reached approximately 98% for all hybrid-based pipelines, indicating repository-level retrieval is largely solved.
+* **Key Observations**:
+  * Dense retrieval achieved the highest overall MRR and Recall@1.
+  * Hybrid retrieval substantially improved repository coverage.
+  * AST chunking produced the strongest Recall@10 while maintaining competitive ranking quality.
+  * Cross-Encoder reranking increased retrieval latency by two orders of magnitude while reducing overall ranking metrics on the benchmark.
+  * Repository recall reached approximately 98% for all hybrid-based pipelines, indicating repository-level retrieval is largely solved.
 
 ---
 
