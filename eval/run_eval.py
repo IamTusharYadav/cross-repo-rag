@@ -1,4 +1,3 @@
-# eval/run_eval.py
 import os
 import json
 import time

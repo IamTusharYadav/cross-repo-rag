@@ -9,6 +9,7 @@ sqlalchemy
 tqdm
 python-dotenv
 pydantic
-mistralai
+groq 
+cerebras_cloud_sdk
 tabulate
 pandas
