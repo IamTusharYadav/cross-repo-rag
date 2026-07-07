@@ -2,7 +2,6 @@ import os
 import uuid
 import logging
 from pathlib import Path
-from dotenv import load_dotenv
 
 from src.db.state_manager import IngestionStateManager
 from src.db.vector_store import VectorStoreManager
@@ -10,11 +9,9 @@ from src.chunkers.chunk_markdown import MarkdownHierarchyChunker
 from src.chunkers.chunk_python import PythonASTChunker
 from src.utils.redactor import redact_python_text, redact_markdown_text
 
-load_dotenv()
+from src.core.log_config import setup_logging
+from src.core.timing import log_duration
 
-logging.basicConfig(
-    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
-)
 logger = logging.getLogger(__name__)
 
 SUPPORTED_EXTENSIONS = {".py", ".md"}
@@ -35,54 +32,66 @@ class RepositoryIngestionPipeline:
     BATCH_SIZE = 128
 
     def __init__(self):
-        self.repo_root = os.path.abspath(self.DATA_DIR)
-        self.state_manager = IngestionStateManager("sqlite:///data/ingestion_state.db")
-        self.vdb_manager = VectorStoreManager()
-        self.md_chunker = MarkdownHierarchyChunker()
-        self.py_chunker = PythonASTChunker()
+        with log_duration("ingest_engine_init"):
+            self.repo_root = os.path.abspath(self.DATA_DIR)
+            self.state_manager = IngestionStateManager(
+                "sqlite:///data/ingestion_state.db"
+            )
+            self.vdb_manager = VectorStoreManager()
+            self.md_chunker = MarkdownHierarchyChunker()
+            self.py_chunker = PythonASTChunker()
+        logger.info("Incremental repository ingestion engine initialized successfully.")
 
     # Public entry point
 
     def run(self):
-        self.vdb_manager.init_collection()
+        logger.info("Starting production repository scanning process...")
 
-        if not os.path.exists(self.DATA_DIR):
-            logger.error(f"Target data workspace root missing: {self.DATA_DIR}")
-            return
+        with log_duration("ingest_total_run_duration"):
+            self.vdb_manager.init_collection()
 
-        repos = [
-            d
-            for d in os.listdir(self.DATA_DIR)
-            if os.path.isdir(os.path.join(self.DATA_DIR, d)) and not d.startswith(".")
-        ]
+            if not os.path.exists(self.DATA_DIR):
+                logger.error(f"Target data workspace root missing: {self.DATA_DIR}")
+                return
 
-        processed_files_tracker = set()
-        total_skipped_files = 0
+            repos = [
+                d
+                for d in os.listdir(self.DATA_DIR)
+                if os.path.isdir(os.path.join(self.DATA_DIR, d))
+                and not d.startswith(".")
+            ]
 
-        for repo in repos:
-            repo_path = os.path.join(self.DATA_DIR, repo)
+            processed_files_tracker = set()
+            total_skipped_files = 0
 
-            for root, _, files in os.walk(repo_path):
-                for file in files:
-                    # Skip unsupported file types early; avoids confusing "0 chunks" log noise
-                    if Path(file).suffix not in SUPPORTED_EXTENSIONS:
-                        continue
+            for repo in repos:
+                repo_path = os.path.join(self.DATA_DIR, repo)
+                logger.info(f"Scanning target repository: {repo}")
 
-                    file_path = os.path.join(root, file)
-                    rel_path = os.path.relpath(file_path, self.repo_root).replace(
-                        "\\", "/"
-                    )
+                for root, _, files in os.walk(repo_path):
+                    for file in files:
+                        # Skip unsupported file types early; avoids confusing "0 chunks" log noise
+                        if Path(file).suffix not in SUPPORTED_EXTENSIONS:
+                            continue
 
-                    if not self.state_manager.needs_processing(
-                        file_path, self.repo_root, repo
-                    ):
-                        total_skipped_files += 1
-                        continue
+                        file_path = os.path.join(root, file)
+                        rel_path = os.path.relpath(file_path, self.repo_root).replace(
+                            "\\", "/"
+                        )
 
-                    logger.info(f"Processing file: {rel_path}")
+                        if not self.state_manager.needs_processing(
+                            file_path, self.repo_root, repo
+                        ):
+                            total_skipped_files += 1
+                            logger.debug(
+                                f"Cache hit: skipping unchanged file {rel_path}"
+                            )
+                            continue
 
-                    if self._process_file(file_path, rel_path, repo):
-                        processed_files_tracker.add(rel_path)
+                        logger.info(f"Processing file: {rel_path}")
+
+                        if self._process_file(file_path, rel_path, repo):
+                            processed_files_tracker.add(rel_path)
 
         logger.info(
             f"Ingestion run complete. "
@@ -104,13 +113,19 @@ class RepositoryIngestionPipeline:
 
         raw_chunks = []
         try:
-            if suffix == ".md":
-                raw_chunks = self.md_chunker.chunk_file(file_path, state_manager=None)
-            elif suffix == ".py":
-                raw_chunks = self.py_chunker.chunk_file(file_path, state_manager=None)
+            with log_duration("ingest_file_parsing", path=rel_path, format=suffix):
+                if suffix == ".md":
+                    raw_chunks = self.md_chunker.chunk_file(
+                        file_path, state_manager=None
+                    )
+                elif suffix == ".py":
+                    raw_chunks = self.py_chunker.chunk_file(
+                        file_path, state_manager=None
+                    )
         except Exception as parse_error:
             logger.error(
-                f"Critical structural parsing failure on: {rel_path}. Error: {parse_error}"
+                f"Critical structural parsing failure on: {rel_path}. Error: {parse_error}",
+                exc_info=True,
             )
             return False
 
@@ -118,8 +133,9 @@ class RepositoryIngestionPipeline:
             logger.warning(
                 f"File {rel_path} yielded 0 chunks. Clearing indices and updating state ledger."
             )
-            self.vdb_manager.delete_file_chunks(repo, rel_path)
-            self.state_manager.mark_as_processed(file_path, self.repo_root, repo)
+            with log_duration("ingest_empty_file_cleanup", path=rel_path):
+                self.vdb_manager.delete_file_chunks(repo, rel_path)
+                self.state_manager.mark_as_processed(file_path, self.repo_root, repo)
             return True
 
         logger.info(f"Generated {len(raw_chunks)} chunks from {rel_path}")
@@ -137,8 +153,12 @@ class RepositoryIngestionPipeline:
             logger.info(
                 f"Flushing batch of {len(text_batch)} vectors for {rel_path}..."
             )
-            batch_ids = self._embed_and_upsert(text_batch, meta_batch)
-            all_active_ids.extend(batch_ids)
+
+            with log_duration(
+                "ingest_batch_flush", path=rel_path, batch_size=len(text_batch)
+            ):
+                batch_ids = self._embed_and_upsert(text_batch, meta_batch)
+                all_active_ids.extend(batch_ids)
 
         # Prune stale chunks once, after all of this file's chunks are safely in the index.
         # If pruning fails the file is NOT marked processed so the next run retries cleanly.
@@ -146,11 +166,13 @@ class RepositoryIngestionPipeline:
             self.vdb_manager.prune_file_chunks(repo, rel_path, all_active_ids)
         except Exception as prune_err:
             logger.error(
-                f"Post-upsert drift pruning failed for {rel_path}: {prune_err}"
+                f"Post-upsert drift pruning failed for {rel_path}: {prune_err}",
+                exc_info=True,
             )
             return False
 
         self.state_manager.mark_as_processed(file_path, self.repo_root, repo)
+        logger.info(f"Successfully processed and committed state for: {rel_path}")
         return True
 
     def _prepare_chunks(
@@ -164,29 +186,31 @@ class RepositoryIngestionPipeline:
         all_texts = []
         all_metas = []
 
-        for chunk in raw_chunks:
-            meta = chunk.get("metadata", {}).copy()
+        with log_duration(
+            "ingest_chunk_preparation", path=rel_path, total_chunks=len(raw_chunks)
+        ):
+            for chunk in raw_chunks:
+                meta = chunk.get("metadata", {}).copy()
+                raw_text = chunk["text"]
+                cleaned_text = (
+                    redact_python_text(raw_text)
+                    if suffix == ".py"
+                    else redact_markdown_text(raw_text)
+                )
 
-            raw_text = chunk["text"]
-            cleaned_text = (
-                redact_python_text(raw_text)
-                if suffix == ".py"
-                else redact_markdown_text(raw_text)
-            )
+                meta.update(
+                    {
+                        "repo_name": repo,
+                        "file_path": rel_path,
+                        "file_type": suffix,
+                        "redacted": (cleaned_text != raw_text),
+                        # Retain the chunker's original token count (pre-redaction)
+                        "source_token_count": meta.get("token_count"),
+                    }
+                )
 
-            meta.update(
-                {
-                    "repo_name": repo,
-                    "file_path": rel_path,
-                    "file_type": suffix,
-                    "redacted": (cleaned_text != raw_text),
-                    # Retain the chunker's original token count (pre-redaction)
-                    "source_token_count": meta.get("token_count"),
-                }
-            )
-
-            all_texts.append(cleaned_text)
-            all_metas.append(meta)
+                all_texts.append(cleaned_text)
+                all_metas.append(meta)
 
         return all_texts, all_metas
 
@@ -244,29 +268,35 @@ class RepositoryIngestionPipeline:
         Removes orphaned vectors from Qdrant and drops ledger records for deleted files.
         """
         logger.info("Starting reconciliation phase for deleted files...")
-        tracked_files = self.state_manager.get_all_tracked_files()
 
-        deleted_count = 0
-        for record in tracked_files:
-            if not os.path.exists(record["absolute_path"]):
+        with log_duration("ingest_reconciliation_cycle"):
+            tracked_files = self.state_manager.get_all_tracked_files()
+            deleted_count = 0
+
+            for record in tracked_files:
+                if not os.path.exists(record["absolute_path"]):
+                    logger.info(
+                        f"Detected deleted file: {record['file_path']}. Removing orphaned vectors..."
+                    )
+                    with log_duration(
+                        "ingest_purge_deleted_file", path=record["file_path"]
+                    ):
+                        self.vdb_manager.delete_file_chunks(
+                            record["repo_name"], record["file_path"]
+                        )
+                        self.state_manager.remove_file_record(
+                            record["repo_name"], record["file_path"]
+                        )
+                    deleted_count += 1
+
+            if deleted_count > 0:
                 logger.info(
-                    f"Detected deleted file: {record['file_path']}. Removing orphaned vectors..."
+                    f"Reconciliation complete. Purged {deleted_count} deleted files from index."
                 )
-                self.vdb_manager.delete_file_chunks(
-                    record["repo_name"], record["file_path"]
-                )
-                self.state_manager.remove_file_record(
-                    record["repo_name"], record["file_path"]
-                )
-                deleted_count += 1
-
-        if deleted_count > 0:
-            logger.info(
-                f"Reconciliation complete. Purged {deleted_count} deleted files from index."
-            )
-        else:
-            logger.info("Reconciliation complete. No orphaned files detected.")
+            else:
+                logger.info("Reconciliation complete. No orphaned files detected.")
 
 
 if __name__ == "__main__":
+    setup_logging()
     RepositoryIngestionPipeline().run()

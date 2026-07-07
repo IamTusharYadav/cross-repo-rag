@@ -6,10 +6,6 @@ from pathlib import Path
 import tiktoken
 from src.db.state_manager import IngestionStateManager
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - [%(filename)s] - %(message)s",
-)
 logger = logging.getLogger(__name__)
 
 
@@ -417,6 +413,9 @@ class MarkdownHierarchyChunker:
 
 
 if __name__ == "__main__":
+    from src.core.log_config import setup_logging
+
+    setup_logging()
     logger.info("Executing Markdown structural parser diagnostic run...")
 
     # Simple setup test files mock

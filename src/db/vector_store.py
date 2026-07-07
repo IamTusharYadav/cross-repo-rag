@@ -1,13 +1,11 @@
-import os
 import logging
-from dotenv import load_dotenv
-from typing import Tuple, List, Dict, Any
+from typing import Optional, Tuple, List, Dict, Any
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
 from sentence_transformers import SentenceTransformer
 from fastembed import SparseTextEmbedding
 
-load_dotenv()
+from src.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -33,37 +31,48 @@ class VectorStoreManager:
     # Keeps data alive between runs
     LOCAL_QDRANT_PATH = "./data/qdrant"
 
-    def __init__(self, collection_name: str = "cross_repo_rag"):
-        self.collection_name = collection_name
+    def __init__(self, collection_name: Optional[str] = None):
+        self.collection_name = collection_name or settings.COLLECTION_NAME
 
-        qdrant_url = os.getenv("QDRANT_URL")
-        qdrant_api_key = os.getenv("QDRANT_API_KEY")
-
-        if qdrant_url:
-            logger.info(f"Connecting to Qdrant instance at: {qdrant_url}")
-            self.client = QdrantClient(url=qdrant_url, api_key=qdrant_api_key)
+        if settings.QDRANT_URL:
+            logger.info(f"Connecting to Qdrant instance at: {settings.QDRANT_URL}")
+            self.client = QdrantClient(
+                url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY
+            )
         else:
             logger.info(
                 f"QDRANT_URL not set. Using local persistent Qdrant at: {self.LOCAL_QDRANT_PATH}"
             )
             self.client = QdrantClient(path=self.LOCAL_QDRANT_PATH)
 
-        # Dense Encoder Setup
-        self.dense_embedding_model_name = "BAAI/bge-base-en-v1.5"
-        logger.info(
-            f"Loading dense embedding model: {self.dense_embedding_model_name}..."
-        )
-        self.encoder = SentenceTransformer(self.dense_embedding_model_name)
-        self.vector_size = self.encoder.get_embedding_dimension()
+        self.dense_embedding_model_name = settings.DENSE_EMBEDDING_MODEL
+        self.sparse_embedding_model_name = settings.SPARSE_EMBEDDING_MODEL
 
-        # Sparse Encoder Setup
-        self.sparse_embedding_model_name = "Qdrant/bm25"
-        logger.info(
-            f"Loading sparse embedding model: {self.sparse_embedding_model_name}..."
-        )
-        self.sparse_encoder = SparseTextEmbedding(
-            model_name=self.sparse_embedding_model_name
-        )
+        # Models are loaded lazily on first use: only the ingestion path calls
+        # embed_chunks(), so API/eval processes (which query through
+        # EmbeddingService) never pay for a duplicate copy of the models in RAM.
+        self._encoder: Optional[SentenceTransformer] = None
+        self._sparse_encoder: Optional[SparseTextEmbedding] = None
+
+    @property
+    def encoder(self) -> SentenceTransformer:
+        if self._encoder is None:
+            logger.info(
+                f"Loading dense embedding model: {self.dense_embedding_model_name}..."
+            )
+            self._encoder = SentenceTransformer(self.dense_embedding_model_name)
+        return self._encoder
+
+    @property
+    def sparse_encoder(self) -> SparseTextEmbedding:
+        if self._sparse_encoder is None:
+            logger.info(
+                f"Loading sparse embedding model: {self.sparse_embedding_model_name}..."
+            )
+            self._sparse_encoder = SparseTextEmbedding(
+                model_name=self.sparse_embedding_model_name
+            )
+        return self._sparse_encoder
 
     # Collection management
 
@@ -75,11 +84,15 @@ class VectorStoreManager:
         try:
             if not self.client.collection_exists(self.collection_name):
                 logger.info(f"Creating collection '{self.collection_name}'")
+                # Deriving the dimension loads the dense model; this only happens
+                # on the one-time collection creation path, keeping normal API
+                # startup free of a duplicate model load.
+                vector_size = self.encoder.get_embedding_dimension()
                 self.client.create_collection(
                     collection_name=self.collection_name,
                     vectors_config={
                         "dense": models.VectorParams(
-                            size=self.vector_size,
+                            size=vector_size,
                             distance=models.Distance.COSINE,
                         )
                     },
@@ -98,8 +111,10 @@ class VectorStoreManager:
             # outside this manager also get indexes, and so new indexes added
             # here are applied without manual migration steps.
             self._ensure_payload_indexes()
-        except Exception as e:
-            logger.error(f"Failed to initialise Qdrant collection: {e}")
+        except Exception:
+            logger.exception(
+                f"Failed to initialise Qdrant collection '{self.collection_name}'"
+            )
             raise
 
     def _ensure_payload_indexes(self):

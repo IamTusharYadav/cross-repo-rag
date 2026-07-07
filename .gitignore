@@ -4,12 +4,17 @@ venv/
 
 # Application Data
 /data/
+logs/
+eval/traces/
+*.db
 
 # Python caching
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
+.mypy_cache/
+.pytest_cache/
 
 # Environment variables / Secrets
 .env

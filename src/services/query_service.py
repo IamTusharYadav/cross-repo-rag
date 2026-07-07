@@ -1,12 +1,16 @@
 import time
 import json
+import logging
 from typing import List
-from pathlib import Path
 from pydantic import BaseModel
 
 from src.retriever.pipeline import RetrieverPipeline
 from src.retriever.models import RetrievalResult, RetrievedDocument
 from src.generation.generator import BaseGenerator
+
+from src.core.timing import log_duration
+
+logger = logging.getLogger(__name__)
 
 
 class CompleteAppResponse(BaseModel):
@@ -28,12 +32,11 @@ class QueryService:
         self,
         pipeline: RetrieverPipeline,
         generator: BaseGenerator,
-        log_destination: str = "data/query_logs.jsonl",
     ):
-        self.pipeline = pipeline
-        self.generator = generator
-        self.log_path = Path(log_destination)
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_duration("query_service_init"):
+            self.pipeline = pipeline
+            self.generator = generator
+        logger.info("Query orchestration service started")
 
     def _compute_retrieval_confidence(
         self, used_docs: List[RetrievedDocument]
@@ -92,9 +95,12 @@ class QueryService:
         return response
 
     def _audit_log(self, response: CompleteAppResponse):
-        """Rich telemetry logging for debugging and observability."""
+        """Structured per-query telemetry, emitted through the central logging config.
+
+        Deliberately excludes answer text and document contents: the record is
+        for latency/quality observability, not a response archive.
+        """
         log_payload = {
-            "timestamp": time.time(),
             "query": response.query,
             "citations": response.citations,
             "confidence": response.retrieval_confidence,
@@ -103,9 +109,8 @@ class QueryService:
                 "llm_ms": response.llm_latency_ms,
                 "retrieval_ms": response.retrieval_trace.total_latency_ms,
             },
-            "retriever_config": response.retrieval_trace.config.dict(),
+            "retriever_config": response.retrieval_trace.config.model_dump(),
             "model_name": response.model_name,
             "prompt_tokens": response.prompt_tokens,
         }
-        with open(self.log_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(log_payload) + "\n")
+        logger.info(f"query_audit {json.dumps(log_payload, default=str)}")

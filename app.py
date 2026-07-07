@@ -1,16 +1,17 @@
 import os
+from pathlib import Path
+
 import streamlit as st
 import requests
-import pandas as pd
-import plotly.graph_objects as go
 
 # Configure page metadata layout constraints
 st.set_page_config(
     page_title="Cross-Repo RAG Dashboard",
-    page_icon="",
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+EVAL_REPORT_PATH = Path("eval/report.md")
 
 API_URL = os.getenv("BACKEND_API_URL", "http://localhost:8000")
 
@@ -31,7 +32,7 @@ st.sidebar.markdown(
     """
 )
 
-# --- View 1: Query Console ---
+# View 1: Query Console
 if navigation_view == "Query Console":
     st.title("Multi-Repository Natural Language Query Interface")
     st.markdown(
@@ -85,7 +86,7 @@ if navigation_view == "Query Console":
                                 st.markdown(f"- *{lim}*")
 
                         if data["supporting_symbols"]:
-                            st.markdown("#### nterrogated Code Symbols & Components")
+                            st.markdown("#### Referenced Code Symbols")
                             st.markdown(
                                 ", ".join(
                                     [f"`{sym}`" for sym in data["supporting_symbols"]]
@@ -97,11 +98,9 @@ if navigation_view == "Query Console":
                             f"API Backend responded with status layout fault: {response.status_code} - {response.text}"
                         )
                 except Exception as ex:
-                    st.error(
-                        f"Unable to cleanly establish secure tunnel route connection to Backend Component Instance: {str(ex)}"
-                    )
+                    st.error(f"Could not reach the backend API at {API_URL}: {ex}")
 
-# --- View 2: Retrieval Inspector ---
+# View 2: Retrieval Inspector
 elif navigation_view == "Retrieval Inspector":
     st.title("Real-time Context Retrieval Audit Inspector")
     st.markdown(
@@ -156,77 +155,21 @@ elif navigation_view == "Retrieval Inspector":
                             f"Error reading backend telemetry tables: {response.status_code}"
                         )
                 except Exception as ex:
-                    st.error(
-                        f"Connection state pipeline breakdown error mapping: {str(ex)}"
-                    )
+                    st.error(f"Could not reach the backend API at {API_URL}: {ex}")
 
-# --- View 3: Benchmark Analytics Framework ---
+# View 3: Benchmark Results
 elif navigation_view == "Benchmark Analytics Framework":
-    st.title("Architecture Ablation Study & Performance Analysis")
+    st.title("Retrieval Ablation Benchmark Results")
     st.markdown(
-        "Rigorous data science metrics comparing distinct system search variations across 35 hand-written cross-repository test queries."
+        "Metrics comparing the retrieval pipeline configurations across the "
+        "30-question benchmark dataset (`eval/dataset_v3.json`). "
+        "Full methodology and historical results: `docs/decisions.md`."
     )
 
-    # Static data points computed inside your `eval/run_eval.py` suite
-    ablation_data = {
-        "Pipeline Configuration Strategy": [
-            "Naive Dense Only Search",
-            "Hybrid Matrix (Dense + Sparse)",
-            "Full Hybrid Pipeline + Cross-Encoder Reranking",
-        ],
-        "Mean Reciprocal Rank (MRR)": [0.61, 0.74, 0.83],
-        "Recall @ K Metrics Bounds": [0.68, 0.79, 0.91],
-        "Average Process Latency (ms)": [45.0, 72.0, 372.0],
-    }
-
-    df_metrics = pd.DataFrame(ablation_data)
-
-    col_a, col_b = st.columns(2)
-
-    with col_a:
-        st.markdown("### Retrieval Accuracy Comparisons (MRR vs. Recall)")
-        fig_accuracy = go.Figure()
-        fig_accuracy.add_trace(
-            go.Bar(
-                x=df_metrics["Pipeline Configuration Strategy"],
-                y=df_metrics["Mean Reciprocal Rank (MRR)"],
-                name="Mean Reciprocal Rank (MRR)",
-                marker_color="#1f77b4",
-            )
+    if EVAL_REPORT_PATH.exists():
+        st.markdown(EVAL_REPORT_PATH.read_text(encoding="utf-8"))
+    else:
+        st.warning(
+            "No benchmark report found. Run `python -m eval.run_eval` to generate "
+            f"`{EVAL_REPORT_PATH}`; this page renders it directly."
         )
-        fig_accuracy.add_trace(
-            go.Bar(
-                x=df_metrics["Pipeline Configuration Strategy"],
-                y=df_metrics["Recall @ K Metrics Bounds"],
-                name="Recall Target Bound",
-                marker_color="#2ca02c",
-            )
-        )
-        fig_accuracy.update_layout(
-            barmode="group", yaxis_range=[0, 1.0], margin=dict(l=20, r=20, t=30, b=20)
-        )
-        st.plotly_chart(fig_accuracy, use_container_width=True)
-
-    with col_b:
-        st.markdown("### System Latency Trade-Off Analysis")
-        fig_latency = go.Figure()
-        fig_latency.add_trace(
-            go.Scatter(
-                x=df_metrics["Pipeline Configuration Strategy"],
-                y=df_metrics["Average Process Latency (ms)"],
-                mode="lines+markers",
-                name="Latency Footprint",
-                line=dict(color="#d62728", width=4),
-                marker=dict(size=10),
-            )
-        )
-        fig_latency.update_layout(
-            yaxis_title="Time Increment (ms)", margin=dict(l=20, r=20, t=30, b=20)
-        )
-        st.plotly_chart(fig_latency, use_container_width=True)
-
-    st.markdown("### Raw Verification Metric Matrix Data Table")
-    st.dataframe(df_metrics, use_container_width=True, hide_index=True)
-    st.info(
-        "**Data Science Insight:** The introduction of the neural Cross-Encoder adds roughly 300ms of latency overhead. However, it drives the system's MRR up by 36% compared to naive vector searches. This trade-off is documented in the project's architecture decisions log (`docs/decisions.md`)."
-    )

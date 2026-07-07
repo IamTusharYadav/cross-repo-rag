@@ -5,10 +5,6 @@ from datetime import datetime, timezone
 from sqlalchemy import create_engine, Column, String, Float, DateTime
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - [%(filename)s] - %(message)s",
-)
 logger = logging.getLogger(__name__)
 
 Base = declarative_base()
@@ -69,15 +65,17 @@ class IngestionStateManager:
                 .first()
             )
 
+            # DEBUG level: fires once per tracked file per run, and the caller
+            # (ingest pipeline) already logs the per-file outcome at INFO.
             if record:
                 if record.content_hash == current_hash:
-                    logger.info(f"SKIPPED: Unchanged file {relative_path}")
+                    logger.debug(f"SKIPPED: Unchanged file {relative_path}")
                     return False
                 else:
-                    logger.info(f"UPDATE DETECTED: File modified {relative_path}")
+                    logger.debug(f"UPDATE DETECTED: File modified {relative_path}")
                     return True
 
-            logger.info(f"NEW FILE: {relative_path}")
+            logger.debug(f"NEW FILE: {relative_path}")
             return True
 
     def mark_as_processed(self, absolute_path: str, repo_root: str, repo_name: str):
@@ -115,7 +113,7 @@ class IngestionStateManager:
                 session.add(new_record)
 
             session.commit()
-            logger.info(f"RECORDED: {relative_path} secured in ledger.")
+            logger.debug(f"RECORDED: {relative_path} secured in ledger.")
 
     def get_last_indexed_time(
         self, absolute_path: str, repo_root: str, repo_name: str

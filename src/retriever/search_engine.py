@@ -70,12 +70,26 @@ class CodebaseSearchEngine:
         prefetch_tasks = []
         strategy = config.search_strategy
 
+        repo_filter = qmodels.Filter(
+            must=[
+                qmodels.FieldCondition(
+                    key="repo_name", match=qmodels.MatchValue(value=repo_name)
+                )
+            ]
+        )
+
+        # The filter must be applied inside each Prefetch so both candidate
+        # pathways are repo-scoped BEFORE fusion. Passing it only at the top
+        # level would fuse unfiltered candidates first. NOTE: the kwarg is
+        # query_filter, not filter - query_points accepts **kwargs, so a wrong
+        # name is silently swallowed and the search runs unfiltered.
         if strategy in [SearchStrategy.DENSE, SearchStrategy.HYBRID]:
             dense_vec = self.embedder.encode_dense(query_text)
             prefetch_tasks.append(
                 qmodels.Prefetch(
                     query=dense_vec,
                     using="dense",
+                    filter=repo_filter,
                     limit=config.expansion_depth_per_repo,
                 )
             )
@@ -86,23 +100,16 @@ class CodebaseSearchEngine:
                 qmodels.Prefetch(
                     query=sparse_vec,
                     using="sparse",
+                    filter=repo_filter,
                     limit=config.expansion_depth_per_repo,
                 )
             )
-
-        repo_filter = qmodels.Filter(
-            must=[
-                qmodels.FieldCondition(
-                    key="repo_name", match=qmodels.MatchValue(value=repo_name)
-                )
-            ]
-        )
 
         results = self.vdb.client.query_points(
             collection_name=self.collection_name,
             prefetch=prefetch_tasks,
             query=qmodels.FusionQuery(fusion=qmodels.Fusion.RRF),
-            filter=repo_filter,
+            query_filter=repo_filter,
             limit=config.expansion_depth_per_repo,
             with_payload=True,
         )

@@ -1,8 +1,10 @@
 import logging
-from typing import List
+from typing import List, Optional
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from fastembed import SparseTextEmbedding
 from qdrant_client import models as qmodels
+
+from src.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -10,9 +12,11 @@ logger = logging.getLogger(__name__)
 class EmbeddingService:
     def __init__(
         self,
-        dense_model_name: str = "BAAI/bge-base-en-v1.5",
-        sparse_model_name: str = "Qdrant/bm25",
+        dense_model_name: Optional[str] = None,
+        sparse_model_name: Optional[str] = None,
     ):
+        dense_model_name = dense_model_name or settings.DENSE_EMBEDDING_MODEL
+        sparse_model_name = sparse_model_name or settings.SPARSE_EMBEDDING_MODEL
         logger.info(f"Warming dense embeddings: {dense_model_name}")
         self.dense_model = SentenceTransformer(dense_model_name)
         logger.info(f"Warming sparse embeddings: {sparse_model_name}")
@@ -30,7 +34,8 @@ class EmbeddingService:
 
 
 class CrossEncoderService:
-    def __init__(self, model_name: str = "BAAI/bge-reranker-base"):
+    def __init__(self, model_name: Optional[str] = None):
+        model_name = model_name or settings.RERANKER_MODEL
         logger.info(f"Warming neural cross-encoder: {model_name}")
         self.model = CrossEncoder(model_name)
 

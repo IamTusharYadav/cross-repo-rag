@@ -1,6 +1,8 @@
 import logging
 import time
-from typing import List, Optional, Any
+import asyncio
+from contextlib import asynccontextmanager
+from typing import List, Optional
 from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel, Field
 
@@ -12,21 +14,20 @@ from src.retriever.models import (
     ExpansionStrategy,
     RerankerStrategy,
     RetrievalResult,
+    RetrievedDocument,
 )
 from src.retriever.pipeline import RetrieverPipeline
 from src.generation.generator import LLMGenerator
 from src.generation.models import GenerationResult
 
-logging.basicConfig(
-    level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
-logger = logging.getLogger("cross_repo_rag_api")
+from src.api.errors import register_exception_handlers
+from src.core.config import settings
+from src.core.exceptions import BaseRAGException
+from src.core.log_config import setup_logging
+from src.core.timing import log_duration
 
-app = FastAPI(
-    title="Cross-Repo RAG Engine API",
-    description="Enterprise multi-repository synthesis and contextual codebase reasoning server.",
-    version="1.0.0",
-)
+setup_logging()
+logger = logging.getLogger(__name__)
 
 # Global core component handles
 vector_store_manager: Optional[VectorStoreManager] = None
@@ -36,41 +37,57 @@ retrieval_pipeline: Optional[RetrieverPipeline] = None
 generator_service: Optional[LLMGenerator] = None
 
 
-@app.on_event("startup")
-def initialize_core_pipeline():
-    """Idempotently sets up structural data systems and cascading inferencing clients."""
-    global vector_store_manager, retrieval_pipeline, generator_service
-    logger.info("Starting up Cross-Repo RAG core service fabric...")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Loads models, connects Qdrant, and wires the retrieval + generation pipeline.
+
+    Initialization failures are logged and the API starts degraded; /health
+    reports the degraded state instead of the process dying on boot.
+    """
+    global vector_store_manager, embedder_service, cross_encoder_service
+    global retrieval_pipeline, generator_service
+    logger.info("Starting up Cross-Repo RAG API...")
 
     try:
-        vector_store_manager = VectorStoreManager(collection_name="cross_repo_rag")
-        vector_store_manager.init_collection()
+        with log_duration("api_startup_init"):
+            vector_store_manager = VectorStoreManager()
+            vector_store_manager.init_collection()
 
-        embedder_service = EmbeddingService()
-        cross_encoder_service = CrossEncoderService()
+            embedder_service = EmbeddingService()
+            cross_encoder_service = CrossEncoderService()
 
-        production_config = RetrievalConfig(
-            search_strategy=SearchStrategy.HYBRID,
-            expansion_strategy=ExpansionStrategy.REPOSITORY,
-            reranker_strategy=RerankerStrategy.AST,
-        )
+            production_config = RetrievalConfig(
+                search_strategy=SearchStrategy.HYBRID,
+                expansion_strategy=ExpansionStrategy.REPOSITORY,
+                reranker_strategy=RerankerStrategy.AST,
+            )
 
-        retrieval_pipeline = RetrieverPipeline(
-            vdb_manager=vector_store_manager,
-            embedder=embedder_service,
-            cross_encoder=cross_encoder_service,
-            config=production_config,
-        )
+            retrieval_pipeline = RetrieverPipeline(
+                vdb_manager=vector_store_manager,
+                embedder=embedder_service,
+                cross_encoder=cross_encoder_service,
+                config=production_config,
+            )
 
-        generator_service = LLMGenerator()
-        logger.info(
-            "All engine blocks initialized successfully. Ready to receive operational traffic."
-        )
-    except Exception as e:
+            generator_service = LLMGenerator()
+            logger.info("All components initialized. API ready to serve requests.")
+    except Exception:
         logger.critical(
-            f"Fatal exception during initialization pipeline sequence: {str(e)}",
+            "Fatal exception during API initialization; starting degraded.",
             exc_info=True,
         )
+    yield
+    logger.info("Shutting down Cross-Repo RAG API.")
+
+
+app = FastAPI(
+    title="Cross-Repo RAG Engine API",
+    description="Multi-repository code search and question answering server.",
+    version=settings.VERSION,
+    lifespan=lifespan,
+)
+
+register_exception_handlers(app)
 
 
 # Input / Output Data Contract Layouts
@@ -85,7 +102,7 @@ class IntegratedRAGPayload(BaseModel):
     answer: str
     supporting_symbols: List[str]
     limitations: List[str]
-    used_documents: List[Any]
+    used_documents: List[RetrievedDocument]
     llm_latency_ms: float
     total_pipeline_latency_ms: float
     model_name: str
@@ -100,6 +117,9 @@ async def service_health_check():
         vector_store_manager is not None
         and retrieval_pipeline is not None
         and generator_service is not None
+    )
+    logger.debug(
+        f"Health check invoked. System status: {'healthy' if is_ready else 'degraded'}"
     )
     return {
         "status": "healthy" if is_ready else "degraded",
@@ -131,15 +151,27 @@ async def process_codebase_query(request: QueryRequest):
 
     try:
         # Returns raw text chunks aligned with your `RetrievedDocument` schema mapping
-        retrieval_trace: RetrievalResult = retrieval_pipeline.retrieve(request.query)
+        with log_duration("api_query_retrieval_stage", query=request.query):
+            retrieval_trace: RetrievalResult = await asyncio.to_thread(
+                retrieval_pipeline.retrieve, request.query
+            )
         retrieved_docs = retrieval_trace.retrieved_documents
-
-        # Route candidate text components to the cascading LLM generator
-        gen_result: GenerationResult = generator_service.generate(
-            query=request.query, documents=retrieved_docs
+        logger.info(
+            f"Retrieved {len(retrieved_docs)} code context blocks from storage layer."
         )
 
+        # Route candidate text components to the cascading LLM generator
+        with log_duration(
+            "api_query_generation_stage", token_budget_docs=len(retrieved_docs)
+        ):
+            gen_result: GenerationResult = await asyncio.to_thread(
+                generator_service.generate,
+                query=request.query,
+                documents=retrieved_docs,
+            )
+
         total_delta = (time.perf_counter() - start_total_perf) * 1000
+        logger.info(f"Query processing completed in {total_delta:.2f}ms.")
 
         # Formulate the comprehensive response payload
         return IntegratedRAGPayload(
@@ -154,28 +186,31 @@ async def process_codebase_query(request: QueryRequest):
             prompt_tokens=gen_result.prompt_tokens,
         )
 
-    except Exception as e:
-        logger.error(
-            f"Execution failure inside request-response processing boundary: {str(e)}",
-            exc_info=True,
-        )
+    except BaseRAGException:
+        # Domain errors (e.g. LLMProviderError) carry their own HTTP mapping;
+        # let the registered exception handlers translate them.
+        raise
+    except Exception:
+        logger.exception(f"Query processing failed for query: '{request.query}'")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"An unhandled operational error occurred during processing: {str(e)}",
+            detail="An internal error occurred while processing the query.",
         )
 
 
 @app.get("/metrics", status_code=status.HTTP_200_OK)
 async def get_system_telemetry():
-    """Exposes processing metrics and configuration parameters."""
+    """Exposes the actual runtime configuration (models, cascade) of this instance."""
+    logger.debug("System metadata parameters requested.")
+    cascade = (
+        [f"{provider}/{model_id}" for provider, _, model_id in generator_service.cascade]
+        if generator_service
+        else []
+    )
     return {
         "active_environments": ["FastAPI", "Qdrant Python SDK"],
-        "dense_embedding_dimension": 768,
-        "dense_model": "BAAI/bge-base-en-v1.5",
-        "sparse_model": "Qdrant/bm25",
-        "cascading_routing_nodes": [
-            "Groq/llama-3.3-70b-versatile",
-            "Cerebras/gpt-oss-120b",
-            "Cerebras/gemma-3-31b",
-        ],
+        "dense_model": settings.DENSE_EMBEDDING_MODEL,
+        "sparse_model": settings.SPARSE_EMBEDDING_MODEL,
+        "reranker_model": settings.RERANKER_MODEL,
+        "llm_cascade": cascade,
     }

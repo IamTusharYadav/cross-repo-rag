@@ -1,6 +1,9 @@
+import logging
 from typing import List, Set
 from src.retriever.models import RetrievalConfig, ExpansionStrategy, RetrievedDocument
 from src.retriever.search_engine import CodebaseSearchEngine
+
+logger = logging.getLogger(__name__)
 
 
 class RepositoryExpander:
@@ -33,6 +36,12 @@ class RepositoryExpander:
                         seen_ids.add(doc.id)
                         expanded_pool.append(doc)
             except Exception:
+                # Degrade gracefully to the primary candidate pool, but never
+                # silently: an invisible failure here disabled expansion for weeks.
+                logger.exception(
+                    f"Repository expansion query failed for repo '{repo}'; "
+                    "continuing with primary candidates only."
+                )
                 continue
 
         return expanded_pool

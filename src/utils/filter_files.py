@@ -1,4 +1,7 @@
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 
 DATA_DIR = "data"
 ALLOWED_EXTENSIONS = {".py", ".md"}
@@ -46,8 +49,8 @@ def filter_repository(repo_name, repo_path):
                 try:
                     os.remove(file_path)
                     deleted_count += 1
-                except Exception as e:
-                    print(f"Could not remove {file_path}: {e}")
+                except Exception:
+                    logger.warning(f"Could not remove {file_path}", exc_info=True)
 
     # Clean up empty directories left behind (bottom-up sweep)
     for root, dirs, files in os.walk(repo_path, topdown=False):
@@ -63,21 +66,24 @@ def filter_repository(repo_name, repo_path):
 
 
 if __name__ == "__main__":
+    from src.core.log_config import setup_logging
+
+    setup_logging()
+
     if not os.path.exists(DATA_DIR):
-        print(f"Error: '{DATA_DIR}' directory not found.")
-        exit(1)
+        logger.error(f"'{DATA_DIR}' directory not found.")
+        raise SystemExit(1)
 
     total_files_kept = 0
-    print("Starting repository filtering & noise reduction...")
+    logger.info("Starting repository filtering & noise reduction...")
 
     for repo_folder in ["fastapi", "qdrant-client"]:
         target_path = os.path.join(DATA_DIR, repo_folder)
         if os.path.exists(target_path):
             kept, deleted = filter_repository(repo_folder, target_path)
-            print(f"[{repo_folder}]")
-            print(
-                f"   Processed: Keep {kept} files | Purged {deleted} non-target assets/tests."
+            logger.info(
+                f"[{repo_folder}] kept {kept} files, purged {deleted} non-target assets/tests."
             )
             total_files_kept += kept
         else:
-            print(f"Warning: Expected folder structure not found at {target_path}")
+            logger.warning(f"Expected folder structure not found at {target_path}")

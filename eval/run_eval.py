@@ -1,11 +1,11 @@
 import os
 import json
 import time
+import logging
 import asyncio
 import numpy as np
 import pandas as pd
 from typing import List, Dict, Any
-from dotenv import load_dotenv
 
 from src.db.vector_store import VectorStoreManager
 from src.retriever.models import (
@@ -17,17 +17,28 @@ from src.retriever.models import (
 )
 from src.retriever.encoder import EmbeddingService, CrossEncoderService
 from src.retriever.pipeline import RetrieverPipeline
+from src.core.log_config import setup_logging
+from src.core.timing import log_duration
 
-load_dotenv()
+logger = logging.getLogger(__name__)
 
 
 class RetrievalEvaluator:
     def __init__(self):
-        self.vdb_manager = VectorStoreManager()
-        self.embedder = EmbeddingService()
-        self.cross_encoder = CrossEncoderService()
-        with open("eval/dataset_v3.json", "r") as f:
-            self.dataset = json.load(f)
+        try:
+            with log_duration("eval_initialization"):
+                self.vdb_manager = VectorStoreManager()
+                self.embedder = EmbeddingService()
+                self.cross_encoder = CrossEncoderService()
+
+                with open("eval/dataset_v3.json", "r") as f:
+                    self.dataset = json.load(f)
+        except Exception as e:
+            logger.critical(
+                "Failed to initialize Evaluation Engine dependencies. Aborting benchmark execution.",
+                exc_info=True,
+            )
+            raise RuntimeError("Evaluation suite startup failure") from e
 
     def _export_individual_question_trace(
         self,
@@ -120,8 +131,8 @@ class RetrievalEvaluator:
         with open(full_file_path, "w", encoding="utf-8") as f:
             json.dump(trace_payload, f, indent=2, ensure_ascii=False)
 
+    @staticmethod
     def _calculate_metrics(
-        self,
         expected_files: List[str],
         optional_files: List[str],
         retrieved_paths: List[str],
@@ -198,7 +209,7 @@ class RetrievalEvaluator:
         )
 
         results = []
-        print(f"\nRunning Pipeline Variant: [Mode = {mode.upper()}] ---")
+        logger.info(f"Running Pipeline Variant: [Mode = {mode.upper()}] ---")
 
         for item in self.dataset:
             # Safely offload the heavy synchronous retrieval thread pool block to prevent event-loop choking
@@ -210,12 +221,11 @@ class RetrievalEvaluator:
                 doc.file_path for doc in retrieval_trace.retrieved_documents
             ]
 
-            # Diagnostic Outputs
-            print(f"\nQUERY: {item['question']}")
-            print(f"EXPECTED: {item['expected_files']}")
-            print("RETRIEVED TOP 3:")
-            for rank, r_path in enumerate(retrieved_paths[:3], start=1):
-                print(f"  {rank}. {r_path}")
+            # Per-question diagnostics; full detail lives in the trace files.
+            logger.info(
+                f"[{item['id']}] expected={item['expected_files']} "
+                f"top3={retrieved_paths[:3]}"
+            )
 
             metrics = self._calculate_metrics(
                 item["expected_files"], item.get("optional_files", []), retrieved_paths
@@ -234,7 +244,7 @@ class RetrievalEvaluator:
         return pd.DataFrame(results)
 
     async def run(self):
-        print("Initiating Comparative Ablation Benchmark Run...")
+        logger.info("Initiating Comparative Ablation Benchmark Run...")
 
         # Map metrics strategies perfectly into Strategy Enums
         dense_cfg = RetrievalConfig(
@@ -258,14 +268,24 @@ class RetrievalEvaluator:
             reranker_strategy=RerankerStrategy.AST_AND_CROSS_ENCODER,
         )
 
-        df_dense = await self.evaluate_pipeline(mode="dense_baseline", config=dense_cfg)
-        df_hybrid = await self.evaluate_pipeline(
-            mode="hybrid_baseline", config=hybrid_cfg
-        )
-        df_ast = await self.evaluate_pipeline(mode="hybrid_ast", config=ast_cfg)
-        df_cross = await self.evaluate_pipeline(
-            mode="diversified_cross", config=cross_cfg
-        )
+        # High-level pipeline processing timing checks remain perfectly intact!
+        with log_duration("eval_pipeline_batch", mode="dense_baseline"):
+            df_dense = await self.evaluate_pipeline(
+                mode="dense_baseline", config=dense_cfg
+            )
+
+        with log_duration("eval_pipeline_batch", mode="hybrid_baseline"):
+            df_hybrid = await self.evaluate_pipeline(
+                mode="hybrid_baseline", config=hybrid_cfg
+            )
+
+        with log_duration("eval_pipeline_batch", mode="hybrid_ast"):
+            df_ast = await self.evaluate_pipeline(mode="hybrid_ast", config=ast_cfg)
+
+        with log_duration("eval_pipeline_batch", mode="diversified_cross"):
+            df_cross = await self.evaluate_pipeline(
+                mode="diversified_cross", config=cross_cfg
+            )
 
         metric_labels = [
             "Strict MRR",
@@ -323,10 +343,11 @@ Generated on: {time.strftime("%Y-%m-%d")}
         with open("eval/report.md", "w") as f:
             f.write(report_md)
 
-        print(
+        logger.info(
             "Benchmarks successfully executed. Trace files saved and summary output to 'eval/report.md'."
         )
 
 
 if __name__ == "__main__":
+    setup_logging()
     asyncio.run(RetrievalEvaluator().run())

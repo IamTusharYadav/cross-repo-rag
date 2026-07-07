@@ -8,10 +8,6 @@ from pathlib import Path
 import tiktoken
 from src.db.state_manager import IngestionStateManager
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - [%(filename)s] - %(message)s",
-)
 logger = logging.getLogger(__name__)
 
 
@@ -915,6 +911,9 @@ class PythonASTChunker:
 
 
 if __name__ == "__main__":
+    from src.core.log_config import setup_logging
+
+    setup_logging()
     logger.info("Running AST Chunker v4 Cross-Repo Update sanity check...")
     chunker = PythonASTChunker(max_tokens=512, overlap_percent=0.15)
 

@@ -1,15 +1,31 @@
-qdrant-client
-sentence-transformers
-fastapi
-uvicorn
-tiktoken
-presidio-analyzer
-presidio-anonymizer
-sqlalchemy
-tqdm
-python-dotenv
-pydantic
-groq 
-cerebras_cloud_sdk
-tabulate
-pandas
+# Vector store + embeddings
+qdrant-client==1.18.0
+sentence-transformers==5.6.0
+fastembed==0.8.0
+
+# API
+fastapi==0.138.0
+uvicorn==0.49.0
+
+# LLM providers
+groq==1.5.0
+cerebras_cloud_sdk==1.67.0
+
+# Core
+pydantic==2.13.4
+pydantic-settings==2.14.2
+python-dotenv==1.2.2
+sqlalchemy==2.0.51
+tiktoken==0.13.0
+
+# Evaluation
+numpy==2.2.6
+pandas==2.3.3
+tabulate==0.10.0
+
+# Dashboard
+streamlit==1.59.0
+requests==2.34.2
+
+# Dev / test
+pytest==9.1.1

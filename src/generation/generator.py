@@ -1,4 +1,3 @@
-import os
 import json
 import time
 import logging
@@ -8,6 +7,8 @@ from typing import List
 from groq import Groq
 from cerebras.cloud.sdk import Cerebras
 
+from src.core.config import settings
+from src.core.exceptions import LLMProviderError
 from src.retriever.models import RetrievedDocument
 from src.generation.models import LLMReasoningOutput, GenerationResult
 from src.generation.prompt_builder import PromptBuilder
@@ -30,8 +31,8 @@ class LLMGenerator(BaseGenerator):
     """
 
     def __init__(self):
-        groq_key = os.getenv("GROQ_API_KEY")
-        cerebras_key = os.getenv("CEREBRAS_API_KEY")
+        groq_key = settings.GROQ_API_KEY
+        cerebras_key = settings.CEREBRAS_API_KEY
 
         # Initialize standard OpenAI-compatible clients
         self.groq_client = Groq(api_key=groq_key) if groq_key else None
@@ -85,8 +86,11 @@ class LLMGenerator(BaseGenerator):
                 )
 
                 raw_json = json.loads(response.choices[0].message.content)
-                print(raw_json)
                 structured = LLMReasoningOutput(**raw_json)
+                logger.info(
+                    f"Generation succeeded with {provider_name}/{model_id} "
+                    f"({prompt_tokens} prompt tokens, {len(used_docs)} context docs)."
+                )
 
                 return GenerationResult(
                     answer=structured.answer,
@@ -100,18 +104,17 @@ class LLMGenerator(BaseGenerator):
 
             except Exception as e:
                 # If rate-limited or API is down, log it and try the next model
-                logger.warning(f"{provider_name} ({model_id}) failed: {e}")
+                logger.warning(
+                    f"{provider_name} ({model_id}) failed, trying next in cascade: {e}"
+                )
                 last_error = e
                 continue
 
         # Complete Failure State (All models failed)
-        logger.error(f"All generators in cascade failed. Last error: {last_error}")
-        return GenerationResult(
-            answer=f"Generation failed across all fallback models. Last error: {str(last_error)}",
-            supporting_symbols=[],
-            limitations=["Cascade API Failure"],
-            used_documents=[],
-            llm_latency_ms=(time.perf_counter() - start_time) * 1000,
-            model_name="Cascade_Failed",
-            prompt_tokens=prompt_tokens,
+        logger.error(
+            "All generators in the LLM cascade failed.", exc_info=last_error
+        )
+        raise LLMProviderError(
+            message="All LLM providers in the generation cascade failed.",
+            internal_message=str(last_error),
         )
