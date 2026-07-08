@@ -17,6 +17,34 @@ logger = logging.getLogger(__name__)
 
 SUPPORTED_EXTENSIONS = {".py", ".md"}
 
+# Directories skipped entirely during the walk: tests, generated build output,
+# and agent/meta cruft that isn't real library source or docs.
+IGNORED_DIRS = {
+    "tests",
+    "__pycache__",
+    "htmlcov",
+    ".venv",
+    ".env",
+    "scripts",
+    "tools",
+    ".github",
+    "benchmarks",
+    ".agents",
+    "site",
+    "node_modules",
+}
+
+# Specific low-value files that otherwise flood the index. release-notes.md alone
+# was ~1000 chunks of pure changelog; the rest are marketing / LLM-test fixtures.
+IGNORED_FILENAMES = {
+    ".env",
+    "conftest.py",
+    "release-notes.md",
+    "newsletter.md",
+    "history-design-future.md",
+    "_llm-test.md",
+}
+
 
 class RepositoryIngestionPipeline:
     """
@@ -45,10 +73,20 @@ class RepositoryIngestionPipeline:
 
     # Public entry point
 
-    def run(self):
+    def run(self, rebuild: bool = False):
         logger.info("Starting production repository scanning process...")
 
         with log_duration("ingest_total_run_duration"):
+            if rebuild:
+                # A chunker CODE change does not alter file content hashes, so a
+                # normal run would skip every file. --rebuild forces a clean
+                # full re-index: drop all vectors and the ledger, then rebuild.
+                logger.warning(
+                    "REBUILD requested: dropping collection and clearing ledger."
+                )
+                self.vdb_manager.reset_collection()
+                self.state_manager.clear()
+
             self.vdb_manager.init_collection()
 
             if not os.path.exists(self.DATA_DIR):
@@ -69,10 +107,15 @@ class RepositoryIngestionPipeline:
                 repo_path = os.path.join(self.DATA_DIR, repo)
                 logger.info(f"Scanning target repository: {repo}")
 
-                for root, _, files in os.walk(repo_path):
+                for root, dirs, files in os.walk(repo_path):
+                    # Prune ignored dirs in-place so os.walk never descends into them
+                    dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
                     for file in files:
                         # Skip unsupported file types early; avoids confusing "0 chunks" log noise
                         if Path(file).suffix not in SUPPORTED_EXTENSIONS:
+                            continue
+                        if file in IGNORED_FILENAMES:
+                            logger.debug(f"Skipping ignored file: {file}")
                             continue
 
                         file_path = os.path.join(root, file)
@@ -299,5 +342,15 @@ class RepositoryIngestionPipeline:
 
 
 if __name__ == "__main__":
+    import argparse
+
     setup_logging()
-    RepositoryIngestionPipeline().run()
+    parser = argparse.ArgumentParser(description="Incremental repository ingestion.")
+    parser.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="Drop the collection and clear the ledger before ingesting "
+        "(full re-index; required after any chunker code change).",
+    )
+    args = parser.parse_args()
+    RepositoryIngestionPipeline().run(rebuild=args.rebuild)

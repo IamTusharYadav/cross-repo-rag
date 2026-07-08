@@ -58,11 +58,16 @@ class MarkdownHierarchyChunker:
         sub_chunks = []
 
         # Standardized, explicit payload headers for isolated chunk retrieval resilience
+        file_prefix = (
+            f"File: {self._display_path}\n"
+            if getattr(self, "_display_path", None)
+            else ""
+        )
         breadcrumb_prefix = f"Context: {heading_context}\n" if heading_context else ""
         section_prefix = (
             f"Section: {section_name}\n----------------------------------------\n"
         )
-        meta_header = breadcrumb_prefix + section_prefix
+        meta_header = file_prefix + breadcrumb_prefix + section_prefix
 
         prefix_len = self._get_token_len(meta_header)
         usable_max_tokens = self.max_tokens - prefix_len
@@ -187,6 +192,13 @@ class MarkdownHierarchyChunker:
                 return extracted
         return "unknown"
 
+    def _repo_relative_path(self, file_path: str) -> str:
+        """Repo-relative path (everything under data/) baked into chunk breadcrumbs."""
+        parts = os.path.normpath(file_path).split(os.sep)
+        if "data" in parts:
+            parts = parts[parts.index("data") + 1 :]
+        return "/".join(parts)
+
     def chunk_file(
         self,
         file_path: str,
@@ -202,6 +214,8 @@ class MarkdownHierarchyChunker:
         repo_name = self._extract_repo_name(file_path)
         rel_path = os.path.relpath(file_path)
         path_obj = Path(rel_path)
+        # Repo-relative path embedded in every chunk breadcrumb (see PythonASTChunker).
+        self._display_path = self._repo_relative_path(file_path)
 
         if state_manager is not None:
             if not state_manager.needs_processing(file_path, repo_root, repo_name):

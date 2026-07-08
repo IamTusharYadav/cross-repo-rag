@@ -45,7 +45,6 @@ class PythonASTChunker:
     boundaries for accurate chunk-level source highlighting.
 
     Production Improvements (v2 Cross-Repo Update):
-    - Injects class signatures directly into method chunks for deeper semantic context.
     - Implements recursive DFS extraction for nested inner classes.
     - Captures Async/Await metadata boolean flags.
     - Resolves Base Class inheritance arrays.
@@ -292,19 +291,14 @@ class PythonASTChunker:
         node: ast.AST,
         module_name: str,
         class_name: Optional[str],
-        parent_class_sig: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """AST-Aware semantic statement splitting with Class-Signature Injection."""
+        """AST-aware semantic statement splitting into token-bounded windows."""
         func_code = self._get_node_source(source_code, node)
         node_type = "method" if class_name else "function"
 
         breadcrumb_header = self._build_breadcrumb(
             module_name, class_name, node.name, node_type
         )
-
-        # Inject Class Context for reranker visibility
-        if parent_class_sig:
-            breadcrumb_header += f"Class Signature Context:\n{parent_class_sig}\n\n"
 
         deco_start = node.lineno - 1
         if getattr(node, "decorator_list", None):
@@ -459,6 +453,14 @@ class PythonASTChunker:
                 return parts_path[data_index + 1]
         return "unknown"
 
+    def _repo_relative_path(self, file_path: str) -> str:
+        """Repo-relative path (everything under data/), matching the payload
+        file_path: .../data/fastapi/fastapi/applications.py -> fastapi/fastapi/applications.py."""
+        parts = os.path.normpath(file_path).split(os.sep)
+        if "data" in parts:
+            parts = parts[parts.index("data") + 1 :]
+        return "/".join(parts)
+
     def _build_symbol_path(
         self,
         repo_name: str,
@@ -494,7 +496,10 @@ class PythonASTChunker:
         node_name: Optional[str],
         node_type: str,
     ) -> str:
-        lines = [f"Module: {module_name}"]
+        lines = []
+        if getattr(self, "_display_path", None):
+            lines.append(f"File: {self._display_path}")
+        lines.append(f"Module: {module_name}")
         if class_name:
             lines.append(f"Class: {class_name}")
         if node_name and node_type not in ("module_docstring", "module_globals"):
@@ -562,6 +567,10 @@ class PythonASTChunker:
             return chunks
 
         module_name = path_obj.stem
+        # Repo-relative path baked into every chunk's embedded breadcrumb, so the
+        # vector text carries the file location a bare code chunk otherwise lacks.
+        # ponytail: per-file instance state, fine while ingestion is single-threaded.
+        self._display_path = self._repo_relative_path(file_path)
         import_context: List[str] = self._extract_imports(tree)
 
         def base_meta(**overrides) -> Dict[str, Any]:
@@ -629,9 +638,7 @@ class PythonASTChunker:
             pass
 
         # DFS Traversal Functions
-        def process_function(
-            func_node: ast.AST, parent_class_name=None, parent_class_sig=None
-        ):
+        def process_function(func_node: ast.AST, parent_class_name=None):
             is_async = isinstance(func_node, ast.AsyncFunctionDef)  # Async
             decorators = self._extract_decorator_names(func_node)
 
@@ -656,7 +663,7 @@ class PythonASTChunker:
             )
 
             windows = self._split_function_by_chunks(
-                source_code, func_node, module_name, parent_class_name, parent_class_sig
+                source_code, func_node, module_name, parent_class_name
             )
             for idx, win in enumerate(windows):
                 chunks.append(
@@ -768,11 +775,7 @@ class PythonASTChunker:
             # Recursive DFS for nested classes and methods
             for sub_node in class_node.body:
                 if isinstance(sub_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    process_function(
-                        sub_node,
-                        parent_class_name=class_name,
-                        parent_class_sig=class_header_code,
-                    )
+                    process_function(sub_node, parent_class_name=class_name)
                 elif isinstance(sub_node, ast.ClassDef):
                     process_class(sub_node, parent_class_name=class_name)
 
@@ -795,8 +798,16 @@ class PythonASTChunker:
             symbol_path = self._build_symbol_path(
                 repo_name, module_name, None, name_str, "constant"
             )
+            file_line = (
+                f"File: {self._display_path}\n"
+                if getattr(self, "_display_path", None)
+                else ""
+            )
             breadcrumb_txt = (
-                f"Module: {module_name}\nConstant: {name_str}\n" + ("-" * 40) + "\n\n"
+                file_line
+                + f"Module: {module_name}\nConstant: {name_str}\n"
+                + ("-" * 40)
+                + "\n\n"
             )
 
             windows = self._split_by_line_window(const_code, start_line, breadcrumb_txt)

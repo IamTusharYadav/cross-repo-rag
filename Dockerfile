@@ -9,9 +9,10 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 # Bake the embedding models into the image so the first query is not a cold
-# download. The cross-encoder is intentionally not pre-fetched: it is disabled
-# by default (see docs/decisions.md, Benchmark E).
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-base-en-v1.5')" \
+# download. Dense model = the production code-specific embedder (see config.py /
+# docs/decisions.md Decision 12). The cross-encoder is intentionally not
+# pre-fetched: it is disabled by default.
+RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('flax-sentence-embeddings/st-codesearch-distilroberta-base')" \
  && python -c "from fastembed import SparseTextEmbedding; SparseTextEmbedding(model_name='Qdrant/bm25')"
 
 COPY . .

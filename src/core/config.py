@@ -19,17 +19,36 @@ class Settings(BaseSettings):
     QDRANT_API_KEY: Optional[str] = None
     QDRANT_URL: Optional[str] = None
 
-    # Collection Names
-    COLLECTION_NAME: str = "cross_repo_rag"
+    # Collection Names. Production = the code-specific model's collection (see
+    # DENSE_EMBEDDING_MODEL). To revert to bge, set this back to "cross_repo_rag".
+    COLLECTION_NAME: str = "cross_repo_rag_codesearch"
 
     # LLM Cascade Keys. Optional: LLMGenerator skips providers whose key is missing.
     GROQ_API_KEY: Optional[str] = None
     CEREBRAS_API_KEY: Optional[str] = None
 
     # Model Configurations
-    DENSE_EMBEDDING_MODEL: str = "BAAI/bge-base-en-v1.5"
+    # Production dense model: code-specific, won the A/B vs bge-base
+    # (Strict MRR +19%, cross-repo +57%, and faster — it's distilled).
+    # To revert to the general baseline, swap this trio back:
+    #   DENSE_EMBEDDING_MODEL = "BAAI/bge-base-en-v1.5"
+    #   COLLECTION_NAME       = "cross_repo_rag"
+    #   DENSE_MAX_SEQ_LENGTH  = None
+    DENSE_EMBEDDING_MODEL: str = "flax-sentence-embeddings/st-codesearch-distilroberta-base"
     SPARSE_EMBEDDING_MODEL: str = "Qdrant/bm25"
     RERANKER_MODEL: str = "BAAI/bge-reranker-base"
+
+    # Some HF models (e.g. jinaai/jina-embeddings-v2-base-code) ship custom
+    # modeling code that SentenceTransformer only runs with trust_remote_code=True.
+    # Default off (bge needs no remote code); enable per-run via env for an
+    # embedding-model A/B.
+    TRUST_REMOTE_CODE: bool = False
+
+    # Cap on tokens the dense model encodes per chunk. st-codesearch defaults to a
+    # 128-token window; we force 512 so it sees full chunks AND matches the indexed
+    # vectors (queries must use the same length as ingestion). None = model default
+    # (bge-base is natively 512, so a bge revert can leave this None or 512).
+    DENSE_MAX_SEQ_LENGTH: Optional[int] = 512
 
     # Retrieval Configuration. The production reranker strategy is env-driven so
     # the deployed API can enable/disable the cross-encoder without a code change.

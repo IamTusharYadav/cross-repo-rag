@@ -18,7 +18,11 @@ class EmbeddingService:
         dense_model_name = dense_model_name or settings.DENSE_EMBEDDING_MODEL
         sparse_model_name = sparse_model_name or settings.SPARSE_EMBEDDING_MODEL
         logger.info(f"Warming dense embeddings: {dense_model_name}")
-        self.dense_model = SentenceTransformer(dense_model_name)
+        self.dense_model = SentenceTransformer(
+            dense_model_name, trust_remote_code=settings.TRUST_REMOTE_CODE
+        )
+        if settings.DENSE_MAX_SEQ_LENGTH:
+            self.dense_model.max_seq_length = settings.DENSE_MAX_SEQ_LENGTH
         logger.info(f"Warming sparse embeddings: {sparse_model_name}")
         self.sparse_model = SparseTextEmbedding(model_name=sparse_model_name)
 

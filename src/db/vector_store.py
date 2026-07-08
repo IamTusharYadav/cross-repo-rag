@@ -60,7 +60,12 @@ class VectorStoreManager:
             logger.info(
                 f"Loading dense embedding model: {self.dense_embedding_model_name}..."
             )
-            self._encoder = SentenceTransformer(self.dense_embedding_model_name)
+            self._encoder = SentenceTransformer(
+                self.dense_embedding_model_name,
+                trust_remote_code=settings.TRUST_REMOTE_CODE,
+            )
+            if settings.DENSE_MAX_SEQ_LENGTH:
+                self._encoder.max_seq_length = settings.DENSE_MAX_SEQ_LENGTH
         return self._encoder
 
     @property
@@ -116,6 +121,13 @@ class VectorStoreManager:
                 f"Failed to initialise Qdrant collection '{self.collection_name}'"
             )
             raise
+
+    def reset_collection(self) -> None:
+        """Drops the collection entirely so the next init_collection() rebuilds it
+        from scratch. Used for a full re-index after chunking logic changes."""
+        if self.client.collection_exists(self.collection_name):
+            self.client.delete_collection(self.collection_name)
+            logger.info(f"Dropped collection '{self.collection_name}' for rebuild.")
 
     def _ensure_payload_indexes(self):
         """

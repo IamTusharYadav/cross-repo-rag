@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import shutil
 import logging
 import asyncio
 import numpy as np
@@ -17,6 +18,7 @@ from src.retriever.models import (
 )
 from src.retriever.encoder import EmbeddingService, CrossEncoderService
 from src.retriever.pipeline import RetrieverPipeline
+from src.core.config import settings
 from src.core.log_config import setup_logging
 from src.core.timing import log_duration
 
@@ -247,6 +249,13 @@ class RetrievalEvaluator:
     async def run(self):
         logger.info("Initiating Comparative Ablation Benchmark Run...")
 
+        # Clean-run hygiene: wipe stale per-question traces so an interrupted or
+        # older-schema run can't leave orphaned files that skew later analysis.
+        traces_dir = os.path.join("eval", "traces")
+        if os.path.isdir(traces_dir):
+            shutil.rmtree(traces_dir)
+        os.makedirs(traces_dir, exist_ok=True)
+
         # Clean incremental ablation: each config adds exactly ONE component over
         # the previous, so the marginal effect of BM25 fusion, cross-repo
         # expansion, and the cross-encoder can each be read off in isolation.
@@ -360,6 +369,8 @@ class RetrievalEvaluator:
         report_md = f"""# Retrieval Layer Ablation Benchmark Report
 Generated on: {time.strftime("%Y-%m-%d")}
 
+Embedding model: `{settings.DENSE_EMBEDDING_MODEL}` | Collection: `{settings.COLLECTION_NAME}`
+
 Dataset: `eval/dataset_v3.json` ({len(self.dataset)} questions). Retrieval-only
 metrics (no LLM generation). File-level strict matching against golden files.
 
@@ -372,8 +383,19 @@ metrics (no LLM generation). File-level strict matching against golden files.
         with open("eval/report.md", "w") as f:
             f.write(report_md)
 
+        # Archive a timestamped copy so every run keeps a defensible baseline for
+        # before/after comparison (report.md itself is the always-current one).
+        archive_dir = os.path.join("eval", "archive")
+        os.makedirs(archive_dir, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        model_slug = settings.DENSE_EMBEDDING_MODEL.split("/")[-1].replace(".", "-")
+        archive_name = f"report_{stamp}_{model_slug}.md"
+        with open(os.path.join(archive_dir, archive_name), "w") as f:
+            f.write(report_md)
+
         logger.info(
-            "Benchmarks successfully executed. Trace files saved and summary output to 'eval/report.md'."
+            "Benchmarks executed. Traces + 'eval/report.md' written; "
+            f"baseline archived to eval/archive/{archive_name}."
         )
 
 

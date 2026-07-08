@@ -58,9 +58,12 @@ async def lifespan(app: FastAPI):
             embedder_service = EmbeddingService()
 
             reranker_strategy = RerankerStrategy(settings.RERANKER_STRATEGY)
+            # Dense-only is the production config: the ablation (eval/report.md)
+            # shows it beats BM25 fusion and repo-expansion on this corpus, and
+            # it's the fastest. Reranker stays env-driven (default: none).
             production_config = RetrievalConfig(
-                search_strategy=SearchStrategy.HYBRID,
-                expansion_strategy=ExpansionStrategy.REPOSITORY,
+                search_strategy=SearchStrategy.DENSE,
+                expansion_strategy=ExpansionStrategy.NONE,
                 reranker_strategy=reranker_strategy,
             )
 
@@ -131,7 +134,7 @@ class IntegratedRAGPayload(BaseModel):
 # API Routes
 @app.get("/health", status_code=status.HTTP_200_OK)
 async def service_health_check():
-    """Provides validation monitoring of active underlying database and inferencing runtimes."""
+    """Reports whether the vector store, retriever, and generator initialized."""
     is_ready = (
         vector_store_manager is not None
         and retrieval_pipeline is not None
@@ -160,26 +163,22 @@ async def process_codebase_query(request: QueryRequest):
     if not retrieval_pipeline or not generator_service:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Core engines are currently uninitialized or running in a degraded isolation state.",
+            detail="Retriever or generator is not initialized (service is starting up or degraded).",
         )
 
     start_total_perf = time.perf_counter()
-    logger.info(
-        f"Received production analysis query processing request: '{request.query}'"
-    )
+    logger.info(f"Query received: '{request.query}'")
 
     try:
-        # Returns raw text chunks aligned with your `RetrievedDocument` schema mapping
+        # Retrieve candidate chunks (list of RetrievedDocument).
         with log_duration("api_query_retrieval_stage", query=request.query):
             retrieval_trace: RetrievalResult = await asyncio.to_thread(
                 retrieval_pipeline.retrieve, request.query
             )
         retrieved_docs = retrieval_trace.retrieved_documents
-        logger.info(
-            f"Retrieved {len(retrieved_docs)} code context blocks from storage layer."
-        )
+        logger.info(f"Retrieved {len(retrieved_docs)} chunks.")
 
-        # Route candidate text components to the cascading LLM generator
+        # Generate the answer from the retrieved chunks.
         with log_duration(
             "api_query_generation_stage", token_budget_docs=len(retrieved_docs)
         ):
@@ -211,7 +210,7 @@ async def process_codebase_query(request: QueryRequest):
             ),
         )
 
-        # Formulate the comprehensive response payload
+        # Build the response.
         return IntegratedRAGPayload(
             query=request.query,
             answer=gen_result.answer,
@@ -234,6 +233,49 @@ async def process_codebase_query(request: QueryRequest):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal error occurred while processing the query.",
         )
+
+
+class RetrievalPayload(BaseModel):
+    query: str
+    documents: List[RetrievedDocument]
+    retrieval_latency_ms: float
+    document_count: int
+
+
+@app.post("/retrieve", response_model=RetrievalPayload, status_code=status.HTTP_200_OK)
+async def retrieve_context(request: QueryRequest):
+    """Retrieval-only: returns ranked code chunks without invoking the LLM.
+
+    Serves the eval harness, the dashboard's retrieval inspector, and any caller
+    that wants candidate chunks without paying the LLM's latency and token cost.
+    """
+    if not retrieval_pipeline:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Retriever is not initialized (service is starting up or degraded).",
+        )
+
+    try:
+        with log_duration("api_retrieve_stage", query=request.query):
+            retrieval_trace: RetrievalResult = await asyncio.to_thread(
+                retrieval_pipeline.retrieve, request.query
+            )
+    except BaseRAGException:
+        raise
+    except Exception:
+        logger.exception(f"Retrieval failed for query: '{request.query}'")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An internal error occurred while retrieving context.",
+        )
+
+    docs = retrieval_trace.retrieved_documents
+    return RetrievalPayload(
+        query=request.query,
+        documents=docs,
+        retrieval_latency_ms=round(retrieval_trace.total_latency_ms, 2),
+        document_count=len(docs),
+    )
 
 
 @app.get("/metrics", status_code=status.HTTP_200_OK)

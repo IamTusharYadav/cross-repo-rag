@@ -133,6 +133,19 @@ This document records the architectural decisions, trade-offs, and evidence behi
 
 ---
 
+## 12. Embedding Model A/B (V2): Code-Specific Beats General-Purpose
+
+* **Context**: Decision 11 froze the retrieval *architecture* but flagged embedding quality as V2 work. The dense model was general-purpose `bge-base-en-v1.5`; the corpus is code.
+* **Method**: ingest each candidate into its own collection (`cross_repo_rag_<model>`) and run the identical ablation back-to-back, so the only variable is the embedding model. Added `TRUST_REMOTE_CODE` and `DENSE_MAX_SEQ_LENGTH` settings so a candidate is swappable by env alone.
+* **Rejected — failed the CPU-deployment constraint, not accuracy**:
+  * `jinaai/jina-embeddings-v2-base-code` — its `trust_remote_code` module is incompatible with the installed `transformers` (ImportError).
+  * `Alibaba-NLP/gte-modernbert-base` — loads, but ~2–3 s/chunk on CPU (ModernBERT loses its speed edge without GPU/flash-attention) → hours to ingest and seconds per query. Disqualified before eval; a model you can't serve is not a candidate.
+* **Decision**: ship `flax-sentence-embeddings/st-codesearch-distilroberta-base` — code-search trained, distilled (so it's *faster*, not slower), no remote code. Run at `max_seq_length=512` (native default 128) so it sees full chunks and matches the indexed vectors.
+* **Result (Benchmark F, back-to-back, identical corpus/eval)**: on the Dense config, Strict MRR **0.285 → 0.340 (+19%)**, cross-repo MRR **0.15 → 0.24 (+57%)**, Recall@1 0.15 → 0.20, P95 **93 → 69 ms**. Trade-off: Recall@5/@10 fell ~5–9% — it ranks the right file higher but casts a shallower net; acceptable for feeding top-k to an LLM.
+* **Consequence — production config change**: with the stronger embedder, plain **Dense** now wins Strict MRR and every category split and is the fastest config, so it replaces "Hybrid + Repo Expansion" as the shipped default (**this supersedes the Benchmark E production choice below**). Hybrid still buys higher Repository Recall (0.95 vs 0.87) and remains a one-line switch if repo coverage is valued over ranking. bge is kept as a commented one-line revert in `config.py`.
+
+---
+
 ## Benchmark Results
 
 All runs use the 30-question benchmark from Decision 5.
@@ -200,6 +213,32 @@ Column-by-column status: the final column's high latency is explained (Decision 
 
 ### Benchmark E — Post-fix re-freeze (2026-07-08)
 
+## Aggregated Pipeline Performance Comparison
+| Metric Layer       |   Dense Baseline |   Hybrid (Dense + BM25 + RRF) |   Hybrid + Repo Expansion |   Hybrid + Repo Expansion + Cross-Encoder |
+|:-------------------|-----------------:|------------------------------:|--------------------------:|------------------------------------------:|
+| Strict MRR         |        0.397381  |                     0.356197  |                 0.35941   |                                 0.240692  |
+| Repository Recall  |        0.883333  |                     0.983333  |                 0.983333  |                                 0.983333  |
+| Strict Recall@1    |        0.3       |                     0.216667  |                 0.216667  |                                 0.111111  |
+| Optional Recall@1  |        0.0333333 |                     0.0611111 |                 0.0777778 |                                 0.0777778 |
+| Weighted Recall@1  |        0.188027  |                     0.150747  |                 0.156997  |                                 0.09123   |
+| Strict Recall@3    |        0.394444  |                     0.361111  |                 0.361111  |                                 0.194444  |
+| Optional Recall@3  |        0.102778  |                     0.134444  |                 0.134444  |                                 0.137222  |
+| Weighted Recall@3  |        0.2822    |                     0.266584  |                 0.266584  |                                 0.164847  |
+| Strict Recall@5    |        0.427778  |                     0.411111  |                 0.411111  |                                 0.244444  |
+| Optional Recall@5  |        0.136111  |                     0.167778  |                 0.167778  |                                 0.153889  |
+| Weighted Recall@5  |        0.315534  |                     0.319894  |                 0.319894  |                                 0.203424  |
+| Strict Recall@10   |        0.488889  |                     0.455556  |                 0.455556  |                                 0.472222  |
+| Optional Recall@10 |        0.169444  |                     0.237222  |                 0.237222  |                                 0.206667  |
+| Weighted Recall@10 |        0.36478   |                     0.374677  |                 0.374677  |                                 0.374675  |
+| P95 Latency (ms)   |      127.134     |                    89.9559    |               270.181     |                              8353.35      |
+
+## Strict MRR by Question Category
+| Category   |   Dense Baseline |   Hybrid (Dense + BM25 + RRF) |   Hybrid + Repo Expansion |   Hybrid + Repo Expansion + Cross-Encoder |
+|:-----------|-----------------:|------------------------------:|--------------------------:|------------------------------------------:|
+| fastapi    |           0.6767 |                        0.542  |                    0.4944 |                                    0.3441 |
+| qdrant     |           0.3446 |                        0.3783 |                    0.4286 |                                    0.1757 |
+| cross-repo |           0.1708 |                        0.1483 |                    0.1553 |                                    0.2023 |
+
 Benchmark D was measured **before** two retrieval-layer bugs were fixed, so its
 numbers were re-frozen after the fixes. Live results in `eval/report.md`; this
 entry records what changed and why.
@@ -235,10 +274,27 @@ regression. `settings.RERANKER_STRATEGY` defaults to `none`, and the API no
 longer loads the model at startup (RAM/startup win). Re-enabling is a one-line
 env change if a code-tuned reranker replaces it.
 
-**Production config: `Hybrid + Repo Expansion`, no reranker.** It maximises
-Repository Recall (0.98 — both libraries reliably surfaced, which is the whole
-point of a cross-repo system), stays fast (270ms P95), and expansion lifts the
-qdrant and cross-repo MRR splits without hurting the aggregate. Dense has a
-slightly higher raw MRR but misses an entire repository 12% of the time, so it
-is the wrong default for this product.
-| P95 Latency (ms)   |       94.2257    |                    99.6692    |     99.8832    |                             12692.9       |
+**Production config: `Hybrid + Repo Expansion`, no reranker.** *(Superseded by
+Decision 12 / Benchmark F — after the embedding A/B, plain Dense on the
+code-specific model became the shipped config.)* At the time, it maximised
+Repository Recall (0.98 — both libraries reliably surfaced), stayed fast (270ms
+P95), and expansion lifted the qdrant and cross-repo MRR splits. The bge Dense
+column had a higher raw MRR but missed an entire repository 12% of the time,
+which is why hybrid was preferred *until a stronger embedder narrowed that gap*.
+
+---
+
+### Benchmark F — Embedding A/B: code-specific vs bge (2026-07-09)
+
+Same corpus, chunker, and eval as the live `eval/report.md`; the only variable is
+the dense embedding model. Each model runs on its own collection, back-to-back.
+
+| Config | Model | Strict MRR | Repo Recall | Recall@10 | cross-repo MRR | P95 (ms) |
+|:--|:--|--:|--:|--:|--:|--:|
+| Dense | bge-base-en-v1.5 | 0.285 | 0.900 | 0.539 | 0.150 | 93 |
+| **Dense** ⭐ | **st-codesearch-distilroberta** | **0.340** | 0.867 | 0.511 | **0.236** | **69** |
+
+The code-specific model wins Strict MRR (+19%), cross-repo MRR (+57%), and
+Recall@1, and is faster (distilled). It gives up a little deep recall
+(Recall@5/@10) and Repository Recall (0.90 → 0.87). Full 4-config table and live
+numbers: `eval/report.md`. bge remains a one-line revert in `config.py`.

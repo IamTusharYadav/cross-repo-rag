@@ -130,6 +130,13 @@ class IngestionStateManager:
                 return record.indexed_at.isoformat()
         return datetime.now(timezone.utc).isoformat()
 
+    def clear(self) -> None:
+        """Wipes the ledger so every file is treated as new (full re-index)."""
+        with self.Session() as session:
+            deleted = session.query(FileState).delete()
+            session.commit()
+        logger.info(f"Ingestion ledger cleared ({deleted} records).")
+
     def get_all_tracked_files(self) -> list[dict]:
         """Returns a safe dictionary representation of all tracked files to prevent ORM leakage."""
         with self.Session() as session:

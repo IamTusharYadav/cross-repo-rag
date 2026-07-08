@@ -19,15 +19,17 @@ negative result that led to *removing* a feature.
   chunking, SHA-256 change detection in SQLite, deterministic UUID5 point IDs,
   post-upsert drift pruning, and deleted-file reconciliation. Re-running only
   re-embeds what changed.
-- **Hybrid retrieval** — dense (`bge-base-en-v1.5`) + sparse BM25 fused with
-  Reciprocal Rank Fusion, then repository-scoped expansion so both libraries are
-  represented for cross-repo questions.
+- **Dense retrieval** — a code-specific embedding model
+  (`st-codesearch-distilroberta-base`), chosen by A/B over general-purpose
+  `bge-base-en-v1.5` (+19% MRR). BM25 fusion, repository-scoped expansion, and a
+  cross-encoder are all implemented and benchmarked — and each *lost* to plain
+  dense on this corpus (see Results).
 - **Grounded generation** — a Groq→Cerebras model cascade with strict JSON output
   (answer / supporting symbols / limitations) and a token-budgeted context.
 - **Honest evaluation** — 30 hand-written questions (10 FastAPI, 10 Qdrant, 10
   cross-repo), scored on strict MRR, Repository Recall, and Recall@k.
 
-## Results (Benchmark E, 2026-07-08)
+## Results (2026-07-09)
 
 Retrieval-only, file-level strict matching, 30 questions. Full table +
 methodology in [`eval/report.md`](eval/report.md) and
@@ -35,14 +37,20 @@ methodology in [`eval/report.md`](eval/report.md) and
 
 | Config | Strict MRR | Repository Recall | Recall@10 | P95 latency |
 |:--|--:|--:|--:|--:|
-| Dense only | 0.397 | 0.883 | 0.489 | 127 ms |
-| Hybrid (Dense + BM25 + RRF) | 0.356 | 0.983 | 0.456 | 90 ms |
-| **Hybrid + Repo Expansion** ⭐ | 0.359 | **0.983** | 0.456 | 270 ms |
-| + Cross-Encoder | 0.241 | 0.983 | 0.472 | 8353 ms |
+| **Dense only** ⭐ | **0.340** | 0.867 | 0.511 | **69 ms** |
+| Hybrid (Dense + BM25 + RRF) | 0.304 | 0.950 | 0.483 | 63 ms |
+| Hybrid + Repo Expansion | 0.268 | 0.950 | 0.483 | 172 ms |
+| + Cross-Encoder | 0.283 | 0.967 | 0.561 | 8602 ms |
 
-⭐ = shipped production config. **Repository Recall 0.98** means both libraries are
-surfaced for 98% of questions — the metric that matters for a cross-repo product;
-dense-only misses a whole repository 12% of the time.
+⭐ = shipped production config. Two measured decisions drive it:
+
+- **Embedding A/B:** a code-specific model (`st-codesearch-distilroberta-base`)
+  beat general-purpose `bge-base-en-v1.5` by **+19% Strict MRR** (+57% on
+  cross-repo questions) *and* runs faster — it's distilled. bge is kept as a
+  one-line revert in `config.py`.
+- **Dense beats "more":** BM25 fusion, repo expansion, and a cross-encoder each
+  *lowered* MRR here. Hybrid buys higher Repository Recall (0.95 vs 0.87) at the
+  cost of ranking quality — a documented trade-off, not an oversight.
 
 ## Architecture
 
@@ -102,8 +110,9 @@ Qdrant is cloud-hosted, so only the app + dashboard run in containers:
 docker compose up --build      # api :8000, dashboard :8501
 ```
 
-Models (`bge-base-en-v1.5`) are downloaded during the image build and cached in a
-volume. See `Dockerfile` and `docker-compose.yml`.
+Models (`st-codesearch-distilroberta-base` + the BM25 sparse model) are
+downloaded during the image build and cached in a volume. See `Dockerfile` and
+`docker-compose.yml`.
 
 ## Configuration knobs
 

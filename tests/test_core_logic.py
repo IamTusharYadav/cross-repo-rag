@@ -4,6 +4,7 @@ from src.utils.redactor import redact_python_text, redact_markdown_text
 from src.retriever.models import RetrievalConfig, RerankerStrategy, RetrievedDocument
 from src.retriever.reranker import CodebaseReranker
 from src.generation.prompt_builder import PromptBuilder
+from src.chunkers.chunk_python import PythonASTChunker
 from eval.run_eval import RetrievalEvaluator
 
 
@@ -134,6 +135,21 @@ def test_cross_encoder_logit_is_sole_authority_over_ast_bonus():
     )
     # Pool is pre-sorted by fusion score (kw, sem); stub scores sem highest.
     assert result[0].id == "sem"
+
+
+# Chunk breadcrumb: repo-relative file path is embedded into the vector text
+def test_repo_relative_path_strips_data_prefix():
+    chunker = PythonASTChunker()
+    p = chunker._repo_relative_path("/x/data/fastapi/fastapi/applications.py")
+    assert p == "fastapi/fastapi/applications.py"
+
+
+def test_breadcrumb_embeds_repo_relative_file_path():
+    chunker = PythonASTChunker()
+    chunker._display_path = "fastapi/fastapi/applications.py"
+    header = chunker._build_breadcrumb("applications", "FastAPI", "__init__", "method")
+    assert "File: fastapi/fastapi/applications.py" in header
+    assert "Class: FastAPI" in header
 
 
 # Prompt token budget

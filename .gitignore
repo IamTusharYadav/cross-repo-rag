@@ -6,6 +6,7 @@ venv/
 /data/
 logs/
 eval/traces/
+eval/archive/report_*.md
 *.db
 
 # Python caching
