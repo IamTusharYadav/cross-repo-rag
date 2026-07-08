@@ -9,6 +9,7 @@ from src.chunkers.chunk_markdown import MarkdownHierarchyChunker
 from src.chunkers.chunk_python import PythonASTChunker
 from src.utils.redactor import redact_python_text, redact_markdown_text
 
+from src.core.config import settings
 from src.core.log_config import setup_logging
 from src.core.timing import log_duration
 
@@ -35,7 +36,7 @@ class RepositoryIngestionPipeline:
         with log_duration("ingest_engine_init"):
             self.repo_root = os.path.abspath(self.DATA_DIR)
             self.state_manager = IngestionStateManager(
-                "sqlite:///data/ingestion_state.db"
+                f"sqlite:///{settings.DB_PATH.as_posix()}"
             )
             self.vdb_manager = VectorStoreManager()
             self.md_chunker = MarkdownHierarchyChunker()

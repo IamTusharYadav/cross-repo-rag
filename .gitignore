@@ -15,6 +15,7 @@ __pycache__/
 *.pyd
 .mypy_cache/
 .pytest_cache/
+.ruff_cache/
 
 # Environment variables / Secrets
 .env

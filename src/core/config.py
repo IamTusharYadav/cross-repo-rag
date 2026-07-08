@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
 
@@ -30,6 +30,19 @@ class Settings(BaseSettings):
     DENSE_EMBEDDING_MODEL: str = "BAAI/bge-base-en-v1.5"
     SPARSE_EMBEDDING_MODEL: str = "Qdrant/bm25"
     RERANKER_MODEL: str = "BAAI/bge-reranker-base"
+
+    # Retrieval Configuration. The production reranker strategy is env-driven so
+    # the deployed API can enable/disable the cross-encoder without a code change.
+    # One of: none, ast, cross_encoder, ast_cross_encoder.
+    # Default is "none": the ablation in eval/report.md shows the cross-encoder
+    # HURTS strict MRR (0.36 -> 0.24) and adds ~8s P95 latency on this corpus, so
+    # it is not shipped. See docs/decisions.md (Benchmark E).
+    RERANKER_STRATEGY: str = "none"
+
+    # CORS: origins allowed to call the API from a browser (Streamlit / any UI
+    # served on a different host). Comma-separated in the env, e.g.
+    # CORS_ORIGINS="http://localhost:8501,https://demo.example.com".
+    CORS_ORIGINS: List[str] = Field(default_factory=lambda: ["*"])
 
     # Paths
     LOG_DIR: Path = Field(default=PROJECT_ROOT / "logs")

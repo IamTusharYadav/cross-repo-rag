@@ -27,6 +27,10 @@ class RetrievalConfig(BaseModel):
     reranker_strategy: RerankerStrategy = RerankerStrategy.AST_AND_CROSS_ENCODER
     primary_limit: int = 25
     expansion_depth_per_repo: int = 10
+    # Candidates handed to the cross-encoder. The pool (primary + expansion) is
+    # trimmed to the strongest fusion candidates before neural reranking to bound
+    # latency; the review's guidance is ~25.
+    rerank_pool_size: int = 25
 
 
 class RetrievedDocument(BaseModel):
@@ -43,6 +47,10 @@ class RetrievedDocument(BaseModel):
     dense_score: Optional[float] = None
     sparse_score: Optional[float] = None
     rerank_score: Optional[float] = None
+    # Lightweight path/symbol keyword bonus. Kept separate from rerank_score so
+    # it never gets summed with cross-encoder logits (incompatible scales); it is
+    # used only as a tiebreaker in the final sort.
+    ast_bonus: float = 0.0
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 

@@ -177,7 +177,7 @@ This is the run referenced in Decision 6 — Recall@10 plateaus at 0.267 even wi
 Column-by-column status: the final column's high latency is explained (Decision 10 — unbatched cross-attention over a wide pool, not a reload bug) but its ranking-quality result is not yet interpretable on its own, because the **Dense Baseline** and **Hybrid** columns in this same run don't reconcile with Benchmarks A/B.
 
 
-### Benchmark D — Retrieval Stack Freeze (2025-06-02)
+### Benchmark D — Retrieval Stack Freeze (2026-06-02)
 
 | Metric Layer       |   Dense Baseline |   Hybrid (Dense + BM25 + RRF) |   Hybrid + AST |   Hybrid + Repo Expansion + Cross-Encoder |
 |:-------------------|-----------------:|------------------------------:|---------------:|------------------------------------------:|
@@ -195,4 +195,50 @@ Column-by-column status: the final column's high latency is explained (Decision 
 | Strict Recall@10   |        0.4       |                     0.366667  |      0.45      |                                 0.416667  |
 | Optional Recall@10 |        0.219444  |                     0.270556  |      0.278889  |                                 0.238889  |
 | Weighted Recall@10 |        0.320336  |                     0.324727  |      0.375331  |                                 0.338798  |
+
+---
+
+### Benchmark E — Post-fix re-freeze (2026-07-08)
+
+Benchmark D was measured **before** two retrieval-layer bugs were fixed, so its
+numbers were re-frozen after the fixes. Live results in `eval/report.md`; this
+entry records what changed and why.
+
+**Bugs fixed before this run**
+1. *Repository filter was silently ignored.* `search_by_repo` passed
+   `filter=` to `query_points`, which accepts `**kwargs` and swallowed the wrong
+   name — repo-scoped expansion ran **unfiltered**. Fixed to `query_filter=` plus
+   a `filter=` inside each `Prefetch`. Verified live: a cross-repo query now
+   returns context from both repositories, and Repository Recall rises from
+   0.88 (dense) to **0.98** on every hybrid config.
+2. *Reranker mixed three incompatible score scales* (RRF ~0.02 + 0.15/path-token
+   + raw cross-encoder logits, blended 0.3/0.7). Rewritten so the cross-encoder
+   logit is the **sole** final sort key over a capped pool; the path/symbol
+   keyword bonus is demoted to a pure tiebreaker (identifier tokens only).
+
+**Clean incremental ablation (each column adds one component):**
+
+| Config | Strict MRR | Repo Recall | Recall@10 | P95 (ms) | cross-repo MRR |
+|:--|--:|--:|--:|--:|--:|
+| Dense | 0.397 | 0.883 | 0.489 | 127 | 0.171 |
+| Hybrid (Dense+BM25+RRF) | 0.356 | 0.983 | 0.456 | 90 | 0.148 |
+| Hybrid + Repo Expansion | 0.359 | 0.983 | 0.456 | 270 | 0.155 |
+| + Cross-Encoder | 0.241 | 0.983 | 0.472 | **8353** | 0.202 |
+
+**Decision: the cross-encoder is NOT shipped.** With the score-scale bug fixed
+and CE logits as the sole authority, the cross-encoder still *lowers* strict MRR
+(0.36 → 0.24), halves Recall@1, and costs ~8s P95 — because `bge-reranker-base`
+is a general NL reranker that prefers prose/tutorial chunks that echo the query
+wording over the golden implementation file. It does help the cross-repo split
+(0.16 → 0.20), but not enough to justify the latency or the single-repo
+regression. `settings.RERANKER_STRATEGY` defaults to `none`, and the API no
+longer loads the model at startup (RAM/startup win). Re-enabling is a one-line
+env change if a code-tuned reranker replaces it.
+
+**Production config: `Hybrid + Repo Expansion`, no reranker.** It maximises
+Repository Recall (0.98 — both libraries reliably surfaced, which is the whole
+point of a cross-repo system), stays fast (270ms P95), and expansion lifts the
+qdrant and cross-repo MRR splits without hurting the aggregate. Dense has a
+slightly higher raw MRR but misses an entire repository 12% of the time, so it
+is the wrong default for this product.
 | P95 Latency (ms)   |       94.2257    |                    99.6692    |     99.8832    |                             12692.9       |

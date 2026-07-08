@@ -29,3 +29,4 @@ requests==2.34.2
 
 # Dev / test
 pytest==9.1.1
+ruff==0.15.20

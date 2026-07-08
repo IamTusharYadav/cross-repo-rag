@@ -237,6 +237,7 @@ class RetrievalEvaluator:
             results.append(
                 {
                     "query_id": item["id"],
+                    "category": item.get("category", "uncategorized"),
                     "latency_ms": retrieval_trace.total_latency_ms,
                     **metrics,
                 }
@@ -246,7 +247,9 @@ class RetrievalEvaluator:
     async def run(self):
         logger.info("Initiating Comparative Ablation Benchmark Run...")
 
-        # Map metrics strategies perfectly into Strategy Enums
+        # Clean incremental ablation: each config adds exactly ONE component over
+        # the previous, so the marginal effect of BM25 fusion, cross-repo
+        # expansion, and the cross-encoder can each be read off in isolation.
         dense_cfg = RetrievalConfig(
             search_strategy=SearchStrategy.DENSE,
             expansion_strategy=ExpansionStrategy.NONE,
@@ -257,15 +260,15 @@ class RetrievalEvaluator:
             expansion_strategy=ExpansionStrategy.NONE,
             reranker_strategy=RerankerStrategy.NONE,
         )
-        ast_cfg = RetrievalConfig(
+        expansion_cfg = RetrievalConfig(
             search_strategy=SearchStrategy.HYBRID,
-            expansion_strategy=ExpansionStrategy.NONE,
-            reranker_strategy=RerankerStrategy.AST,
+            expansion_strategy=ExpansionStrategy.REPOSITORY,
+            reranker_strategy=RerankerStrategy.NONE,
         )
         cross_cfg = RetrievalConfig(
             search_strategy=SearchStrategy.HYBRID,
             expansion_strategy=ExpansionStrategy.REPOSITORY,
-            reranker_strategy=RerankerStrategy.AST_AND_CROSS_ENCODER,
+            reranker_strategy=RerankerStrategy.CROSS_ENCODER,
         )
 
         # High-level pipeline processing timing checks remain perfectly intact!
@@ -279,12 +282,14 @@ class RetrievalEvaluator:
                 mode="hybrid_baseline", config=hybrid_cfg
             )
 
-        with log_duration("eval_pipeline_batch", mode="hybrid_ast"):
-            df_ast = await self.evaluate_pipeline(mode="hybrid_ast", config=ast_cfg)
+        with log_duration("eval_pipeline_batch", mode="hybrid_expansion"):
+            df_expansion = await self.evaluate_pipeline(
+                mode="hybrid_expansion", config=expansion_cfg
+            )
 
-        with log_duration("eval_pipeline_batch", mode="diversified_cross"):
+        with log_duration("eval_pipeline_batch", mode="expansion_cross_encoder"):
             df_cross = await self.evaluate_pipeline(
-                mode="diversified_cross", config=cross_cfg
+                mode="expansion_cross_encoder", config=cross_cfg
             )
 
         metric_labels = [
@@ -328,17 +333,41 @@ class RetrievalEvaluator:
             "Metric Layer": metric_labels,
             "Dense Baseline": pull_metrics(df_dense),
             "Hybrid (Dense + BM25 + RRF)": pull_metrics(df_hybrid),
-            "Hybrid + AST": pull_metrics(df_ast),
+            "Hybrid + Repo Expansion": pull_metrics(df_expansion),
             "Hybrid + Repo Expansion + Cross-Encoder": pull_metrics(df_cross),
         }
 
         df_summary = pd.DataFrame(summary)
 
+        # Strict-MRR split by question category (fastapi / qdrant / cross-repo).
+        # The cross-repo row is the project's differentiating headline number.
+        configs = {
+            "Dense Baseline": df_dense,
+            "Hybrid (Dense + BM25 + RRF)": df_hybrid,
+            "Hybrid + Repo Expansion": df_expansion,
+            "Hybrid + Repo Expansion + Cross-Encoder": df_cross,
+        }
+        category_order = ["fastapi", "qdrant", "cross-repo"]
+        split_rows = []
+        for cat in category_order:
+            row = {"Category": cat}
+            for name, df in configs.items():
+                sub = df[df["category"] == cat]
+                row[name] = round(sub["strict_mrr"].mean(), 4) if len(sub) else float("nan")
+            split_rows.append(row)
+        df_split = pd.DataFrame(split_rows)
+
         report_md = f"""# Retrieval Layer Ablation Benchmark Report
 Generated on: {time.strftime("%Y-%m-%d")}
 
+Dataset: `eval/dataset_v3.json` ({len(self.dataset)} questions). Retrieval-only
+metrics (no LLM generation). File-level strict matching against golden files.
+
 ## Aggregated Pipeline Performance Comparison
 {df_summary.to_markdown(index=False)}
+
+## Strict MRR by Question Category
+{df_split.to_markdown(index=False)}
 """
         with open("eval/report.md", "w") as f:
             f.write(report_md)

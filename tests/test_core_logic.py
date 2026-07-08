@@ -84,7 +84,8 @@ def test_none_strategy_returns_documents_unchanged():
     assert all(d.rerank_score is None for d in result)
 
 
-def test_ast_strategy_boosts_path_and_symbol_matches():
+def test_ast_bonus_breaks_ties_toward_path_and_symbol_matches():
+    # Both candidates share a fusion score; the AST keyword bonus breaks the tie.
     docs = [
         _doc("plain", "unrelated.py", 0.5),
         _doc("match", "applications.py", 0.5, symbol="applications"),
@@ -94,12 +95,21 @@ def test_ast_strategy_boosts_path_and_symbol_matches():
         "how do applications work", docs, config
     )
     assert result[0].id == "match"
-    assert result[0].rerank_score > result[1].rerank_score
+    assert result[0].ast_bonus > result[1].ast_bonus
+
+
+def test_ast_bonus_ignores_short_filler_tokens():
+    # "the"/"a"/"do" must not create spurious path matches.
+    docs = [_doc("x", "the_a_do.py", 0.5)]
+    CodebaseReranker(None).apply_reranking(
+        "the a do", docs, RetrievalConfig(reranker_strategy=RerankerStrategy.AST)
+    )
+    assert docs[0].ast_bonus == 0.0
 
 
 class _StubCrossEncoder:
     def predict_scores(self, pairs, batch_size=32):
-        # Score the second document higher regardless of input order
+        # Score the last document highest regardless of input order
         return [float(i) for i in range(len(pairs))]
 
 
@@ -108,6 +118,22 @@ def test_cross_encoder_strategy_sorts_by_model_score():
     config = RetrievalConfig(reranker_strategy=RerankerStrategy.CROSS_ENCODER)
     result = CodebaseReranker(_StubCrossEncoder()).apply_reranking("q", docs, config)
     assert [d.id for d in result] == ["2", "1"]
+
+
+def test_cross_encoder_logit_is_sole_authority_over_ast_bonus():
+    # The AST bonus favors "kw" (path + symbol match), but the cross-encoder
+    # scores "sem" higher. CE must win: logits are the sole sort key, never
+    # blended with the keyword bonus.
+    docs = [
+        _doc("kw", "applications.py", 0.9, symbol="applications"),
+        _doc("sem", "unrelated.py", 0.1),
+    ]
+    config = RetrievalConfig(reranker_strategy=RerankerStrategy.AST_AND_CROSS_ENCODER)
+    result = CodebaseReranker(_StubCrossEncoder()).apply_reranking(
+        "how do applications work", docs, config
+    )
+    # Pool is pre-sorted by fusion score (kw, sem); stub scores sem highest.
+    assert result[0].id == "sem"
 
 
 # Prompt token budget

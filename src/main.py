@@ -1,9 +1,11 @@
+import json
 import logging
 import time
 import asyncio
 from contextlib import asynccontextmanager
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from src.db.vector_store import VectorStoreManager
@@ -54,13 +56,22 @@ async def lifespan(app: FastAPI):
             vector_store_manager.init_collection()
 
             embedder_service = EmbeddingService()
-            cross_encoder_service = CrossEncoderService()
 
+            reranker_strategy = RerankerStrategy(settings.RERANKER_STRATEGY)
             production_config = RetrievalConfig(
                 search_strategy=SearchStrategy.HYBRID,
                 expansion_strategy=ExpansionStrategy.REPOSITORY,
-                reranker_strategy=RerankerStrategy.AST,
+                reranker_strategy=reranker_strategy,
             )
+
+            # Only pay the cross-encoder's RAM/startup cost when the configured
+            # strategy actually uses it. The default strategy ("none") does not:
+            # the ablation showed the cross-encoder hurts MRR here (Benchmark E).
+            if reranker_strategy in (
+                RerankerStrategy.CROSS_ENCODER,
+                RerankerStrategy.AST_AND_CROSS_ENCODER,
+            ):
+                cross_encoder_service = CrossEncoderService()
 
             retrieval_pipeline = RetrieverPipeline(
                 vdb_manager=vector_store_manager,
@@ -85,6 +96,14 @@ app = FastAPI(
     description="Multi-repository code search and question answering server.",
     version=settings.VERSION,
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 register_exception_handlers(app)
@@ -173,6 +192,25 @@ async def process_codebase_query(request: QueryRequest):
         total_delta = (time.perf_counter() - start_total_perf) * 1000
         logger.info(f"Query processing completed in {total_delta:.2f}ms.")
 
+        # Per-query audit record (no answer/source text: latency + provenance only).
+        logger.info(
+            "query_audit %s",
+            json.dumps(
+                {
+                    "query": request.query,
+                    "citations": sorted({d.file_path for d in gen_result.used_documents}),
+                    "latency_ms": {
+                        "total": round(total_delta, 2),
+                        "llm": round(gen_result.llm_latency_ms, 2),
+                        "retrieval": round(retrieval_trace.total_latency_ms, 2),
+                    },
+                    "model_name": gen_result.model_name,
+                    "prompt_tokens": gen_result.prompt_tokens,
+                },
+                default=str,
+            ),
+        )
+
         # Formulate the comprehensive response payload
         return IntegratedRAGPayload(
             query=request.query,
@@ -207,10 +245,12 @@ async def get_system_telemetry():
         if generator_service
         else []
     )
+    reranker_active = cross_encoder_service is not None
     return {
         "active_environments": ["FastAPI", "Qdrant Python SDK"],
         "dense_model": settings.DENSE_EMBEDDING_MODEL,
         "sparse_model": settings.SPARSE_EMBEDDING_MODEL,
-        "reranker_model": settings.RERANKER_MODEL,
+        "reranker_strategy": settings.RERANKER_STRATEGY,
+        "reranker_model": settings.RERANKER_MODEL if reranker_active else None,
         "llm_cascade": cascade,
     }
