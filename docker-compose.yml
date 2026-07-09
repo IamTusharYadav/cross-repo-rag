@@ -1,4 +1,4 @@
-# Qdrant is cloud-hosted, so only the app + dashboard run here.
+# Qdrant is cloud-hosted, so only the app + dashboard + TLS proxy run here.
 services:
   api:
     build: .
@@ -16,3 +16,23 @@ services:
       - BACKEND_API_URL=http://api:8000
     depends_on:
       - api
+
+  # Reverse proxy with automatic HTTPS (Let's Encrypt). Fronts the dashboard and
+  # API on the domain; certs persist in the caddy_data volume across restarts.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - dashboard
+
+volumes:
+  caddy_data:
+  caddy_config:

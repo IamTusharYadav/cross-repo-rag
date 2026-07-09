@@ -1,0 +1,9 @@
+# Automatic HTTPS via Let's Encrypt (Caddy provisions + renews certs itself).
+# crossrepo. = the Streamlit demo dashboard; api. = the FastAPI service + /docs.
+crossrepo.tusharyadav.dev {
+	reverse_proxy dashboard:8501
+}
+
+api.tusharyadav.dev {
+	reverse_proxy api:8000
+}
