@@ -1,0 +1,339 @@
+[
+  {
+    "id": "Q001",
+    "question": "How is a FastAPI application initialized?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/applications.py"],
+    "optional_files": ["fastapi/docs/en/docs/tutorial/first-steps.md"]
+  },
+  {
+    "id": "Q002",
+    "question": "Where is APIRouter implemented?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/routing.py"],
+    "optional_files": [
+      "fastapi/docs/en/docs/tutorial/bigger-applications.md",
+      "fastapi/docs/en/docs/reference/apirouter.md"
+    ]
+  },
+  {
+    "id": "Q003",
+    "question": "How are startup and shutdown events managed?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/docs/en/docs/advanced/events.md"],
+    "optional_files": [
+      "fastapi/fastapi/applications.py",
+      "fastapi/fastapi/routing.py",
+      "fastapi/docs/en/docs/tutorial/first-steps.md"
+    ]
+  },
+  {
+    "id": "Q004",
+    "question": "How does dependency injection work?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/dependencies/utils.py"],
+    "optional_files": [
+      "fastapi/docs/en/docs/reference/dependencies.md",
+      "fastapi/fastapi/dependencies/models.py",
+      "fastapi/docs/en/docs/tutorial/dependencies/index.md"
+    ]
+  },
+  {
+    "id": "Q005",
+    "question": "Where are BackgroundTasks implemented?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/background.py"],
+    "optional_files": [
+      "fastapi/docs/en/docs/reference/background.md",
+      "fastapi/docs/en/docs/tutorial/background-tasks.md"
+    ]
+  },
+  {
+    "id": "Q006",
+    "question": "How are HTTP exceptions handled?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/exception_handlers.py"],
+    "optional_files": [
+      "fastapi/docs/en/docs/tutorial/handling-errors.md",
+      "fastapi/fastapi/exceptions.py"
+    ]
+  },
+  {
+    "id": "Q007",
+    "question": "Where are request parameters validated?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/dependencies/utils.py"],
+    "optional_files": [
+      "fastapi/fastapi/params.py",
+      "fastapi/fastapi/dependencies/models.py"
+    ]
+  },
+  {
+    "id": "Q008",
+    "question": "How are response models serialized?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/routing.py"],
+    "optional_files": [
+      "fastapi/fastapi/encoders.py",
+      "fastapi/docs/en/docs/tutorial/response-model.md"
+    ]
+  },
+  {
+    "id": "Q009",
+    "question": "Where is OpenAPI schema generation implemented?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/openapi/utils.py"],
+    "optional_files": [
+      "fastapi/fastapi/openapi/docs.py",
+      "fastapi/fastapi/openapi/models.py"
+    ]
+  },
+  {
+    "id": "Q010",
+    "question": "How are middleware added to a FastAPI app?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/applications.py"],
+    "optional_files": [
+      "fastapi/docs/en/docs/tutorial/middleware.md",
+      "fastapi/fastapi/middleware/__init__.py"
+    ]
+  },
+  {
+    "id": "Q011",
+    "question": "How do I create a Qdrant client?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/qdrant_client.py"],
+    "optional_files": [
+      "qdrant-client/qdrant_client/local/qdrant_local.py",
+      "qdrant-client/qdrant_client/connection.py"
+    ]
+  },
+  {
+    "id": "Q012",
+    "question": "How do I create a collection?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/qdrant_client.py"],
+    "optional_files": [
+      "qdrant-client/qdrant_client/http/api/collections_api.py",
+      "qdrant-client/qdrant_client/conversions/conversion.py"
+    ]
+  },
+  {
+    "id": "Q013",
+    "question": "How are vectors upserted?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/qdrant_client.py"],
+    "optional_files": [
+      "qdrant-client/qdrant_client/uploader/uploader.py",
+      "qdrant-client/qdrant_client/http/api/points_api.py"
+    ]
+  },
+  {
+    "id": "Q014",
+    "question": "How is vector search performed?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/qdrant_client.py"],
+    "optional_files": [
+      "qdrant-client/qdrant_client/local/local_collection.py",
+      "qdrant-client/qdrant_client/qdrant_remote.py"
+    ]
+  },
+  {
+    "id": "Q015",
+    "question": "How are payload filters evaluated?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/local/payload_filters.py"],
+    "optional_files": [
+      "qdrant-client/qdrant_client/http/models/models.py",
+      "qdrant-client/README.md"
+    ]
+  },
+  {
+    "id": "Q016",
+    "question": "Where is AsyncQdrantClient implemented?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/async_qdrant_client.py"],
+    "optional_files": [
+      "qdrant-client/qdrant_client/qdrant_client.py",
+      "qdrant-client/qdrant_client/connection.py"
+    ]
+  },
+  {
+    "id": "Q017",
+    "question": "How are collections deleted?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/qdrant_client.py"],
+    "optional_files": [
+      "qdrant-client/qdrant_client/local/qdrant_local.py",
+      "qdrant-client/qdrant_client/local/local_collection.py"
+    ]
+  },
+  {
+    "id": "Q018",
+    "question": "How are batch operations supported?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/uploader/uploader.py"],
+    "optional_files": [
+      "qdrant-client/qdrant_client/qdrant_client.py",
+      "qdrant-client/qdrant_client/parallel_processor.py",
+      "qdrant-client/qdrant_client/http/api/points_api.py"
+    ]
+  },
+  {
+    "id": "Q019",
+    "question": "Where are distance metrics defined?",
+    "category": "qdrant",
+    "expected_files": [
+      "qdrant-client/qdrant_client/http/models/models.py",
+      "qdrant-client/qdrant_client/local/distances.py"
+    ],
+    "optional_files": ["qdrant-client/qdrant_client/conversions/common_types.py"]
+  },
+  {
+    "id": "Q020",
+    "question": "How are points retrieved by ID?",
+    "category": "qdrant",
+    "expected_files": [
+      "qdrant-client/qdrant_client/qdrant_client.py",
+      "qdrant-client/qdrant_client/local/local_collection.py"
+    ],
+    "optional_files": [
+      "qdrant-client/qdrant_client/local/persistence.py",
+      "qdrant-client/qdrant_client/http/api/points_api.py"
+    ]
+  },
+  {
+    "id": "Q021",
+    "question": "How should AsyncQdrantClient be initialized in a FastAPI lifespan?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/applications.py",
+      "qdrant-client/qdrant_client/async_qdrant_client.py"
+    ],
+    "optional_files": [
+      "qdrant-client/qdrant_client/qdrant_client.py",
+      "fastapi/docs/en/docs/advanced/events.md",
+      "qdrant-client/qdrant_client/connection.py"
+    ]
+  },
+  {
+    "id": "Q022",
+    "question": "How can a FastAPI endpoint run a Qdrant vector search?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/routing.py",
+      "qdrant-client/qdrant_client/qdrant_client.py"
+    ],
+    "optional_files": [
+      "qdrant-client/qdrant_client/conversions/conversion.py",
+      "fastapi/docs/en/docs/tutorial/bigger-applications.md",
+      "qdrant-client/qdrant_client/http/api/search_api.py"
+    ]
+  },
+  {
+    "id": "Q023",
+    "question": "How should a shared Qdrant client be injected into FastAPI endpoints?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/dependencies/utils.py",
+      "qdrant-client/qdrant_client/qdrant_client.py"
+    ],
+    "optional_files": [
+      "qdrant-client/qdrant_client/connection.py",
+      "fastapi/docs/en/docs/tutorial/dependencies/index.md",
+      "fastapi/docs/en/docs/reference/dependencies.md"
+    ]
+  },
+  {
+    "id": "Q024",
+    "question": "How can Qdrant point payloads be serialized into a FastAPI JSON response?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/encoders.py",
+      "qdrant-client/qdrant_client/conversions/conversion.py"
+    ],
+    "optional_files": [
+      "fastapi/fastapi/routing.py",
+      "fastapi/docs/en/docs/tutorial/response-model.md"
+    ]
+  },
+  {
+    "id": "Q025",
+    "question": "How can asynchronous upserts avoid blocking FastAPI request handling?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/background.py",
+      "qdrant-client/qdrant_client/async_qdrant_client.py"
+    ],
+    "optional_files": [
+      "qdrant-client/qdrant_client/qdrant_client.py",
+      "fastapi/docs/en/docs/reference/background.md",
+      "qdrant-client/qdrant_client/uploader/uploader.py"
+    ]
+  },
+  {
+    "id": "Q026",
+    "question": "How should Qdrant connection errors be surfaced as FastAPI HTTP responses?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/exception_handlers.py",
+      "qdrant-client/qdrant_client/http/exceptions.py"
+    ],
+    "optional_files": [
+      "fastapi/fastapi/exceptions.py",
+      "fastapi/docs/en/docs/tutorial/handling-errors.md"
+    ]
+  },
+  {
+    "id": "Q027",
+    "question": "How can a FastAPI endpoint stream a large batch upload into Qdrant?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/routing.py",
+      "qdrant-client/qdrant_client/uploader/uploader.py"
+    ],
+    "optional_files": [
+      "fastapi/fastapi/background.py",
+      "qdrant-client/qdrant_client/parallel_processor.py"
+    ]
+  },
+  {
+    "id": "Q028",
+    "question": "How does the Qdrant async client integrate with FastAPI async endpoints?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/routing.py",
+      "qdrant-client/qdrant_client/async_qdrant_client.py"
+    ],
+    "optional_files": [
+      "fastapi/fastapi/applications.py",
+      "qdrant-client/qdrant_client/connection.py"
+    ]
+  },
+  {
+    "id": "Q029",
+    "question": "Where should a Qdrant client connection be opened during FastAPI startup?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/applications.py",
+      "qdrant-client/qdrant_client/qdrant_client.py"
+    ],
+    "optional_files": [
+      "qdrant-client/qdrant_client/async_qdrant_client.py",
+      "fastapi/docs/en/docs/advanced/events.md"
+    ]
+  },
+  {
+    "id": "Q030",
+    "question": "How can a shared async Qdrant client be provided via FastAPI dependencies?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/dependencies/utils.py",
+      "qdrant-client/qdrant_client/async_qdrant_client.py"
+    ],
+    "optional_files": [
+      "qdrant-client/qdrant_client/qdrant_client.py",
+      "fastapi/docs/en/docs/tutorial/dependencies/index.md"
+    ]
+  }
+]

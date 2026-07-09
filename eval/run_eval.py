@@ -4,6 +4,7 @@ import time
 import shutil
 import logging
 import asyncio
+from pathlib import Path
 import numpy as np
 import pandas as pd
 from typing import List, Dict, Any
@@ -26,14 +27,15 @@ logger = logging.getLogger(__name__)
 
 
 class RetrievalEvaluator:
-    def __init__(self):
+    def __init__(self, dataset_path: str = "eval/dataset_v4.json"):
+        self.dataset_path = dataset_path
         try:
             with log_duration("eval_initialization"):
                 self.vdb_manager = VectorStoreManager()
                 self.embedder = EmbeddingService()
                 self.cross_encoder = CrossEncoderService()
 
-                with open("eval/dataset_v3.json", "r") as f:
+                with open(dataset_path, "r", encoding="utf-8") as f:
                     self.dataset = json.load(f)
         except Exception as e:
             logger.critical(
@@ -139,64 +141,78 @@ class RetrievalEvaluator:
         optional_files: List[str],
         retrieved_paths: List[str],
     ) -> Dict[str, float]:
-        metrics = {}
+        """File-level retrieval metrics.
+
+        `retrieved_paths` is a per-CHUNK list, so we dedupe to unique files
+        (preserving rank order) before scoring — otherwise several chunks of the
+        same file fill a Recall@k window and shift ranks. Matching is exact on the
+        normalised repo-relative path (ingestion and golden paths share the format).
+        """
+        metrics: Dict[str, float] = {}
 
         def normalize(p: str) -> str:
             return os.path.normpath(p).replace("\\", "/").lower()
 
         norm_expected = [normalize(f) for f in expected_files]
         norm_optional = [normalize(f) for f in optional_files]
+        expected_set = set(norm_expected)
+        optional_set = set(norm_optional)
 
-        def path_match(target: str, window_paths: List[str]) -> bool:
-            return any(target in r or r.endswith(target) for r in window_paths)
+        # Dedupe retrieved chunks -> ranked list of unique files.
+        ranked_files: List[str] = []
+        seen = set()
+        for p in retrieved_paths:
+            np_ = normalize(p)
+            if np_ not in seen:
+                seen.add(np_)
+                ranked_files.append(np_)
 
-        # Structural Metric: Repository Recall
-        expected_repos = set(p.split("/")[0] for p in norm_expected if "/" in p)
-        retrieved_repos = set(
-            normalize(p).split("/")[0] for p in retrieved_paths[:20] if "/" in p
-        )
-
-        matched_repos = expected_repos.intersection(retrieved_repos)
+        # Repository Recall over every retrieved file (not a fixed window).
+        expected_repos = {p.split("/")[0] for p in norm_expected if "/" in p}
+        retrieved_repos = {p.split("/")[0] for p in ranked_files if "/" in p}
         metrics["repository_recall"] = (
-            len(matched_repos) / len(expected_repos) if expected_repos else 1.0
+            len(expected_repos & retrieved_repos) / len(expected_repos)
+            if expected_repos
+            else 1.0
         )
 
-        # Sequential Window Matrix Metrics (@1, @3, @5, @10)
+        # Recall@k over unique files (exact match).
         max_total_weight = (len(norm_expected) * 1.0) + (len(norm_optional) * 0.3)
-
         for k in [1, 3, 5, 10]:
-            window = [normalize(p) for p in retrieved_paths[:k]]
-
-            matched_strict = set(t for t in norm_expected if path_match(t, window))
-            matched_optional = set(t for t in norm_optional if path_match(t, window))
-
-            # Strict Recall@k
+            window = set(ranked_files[:k])
+            n_strict = len(expected_set & window)
+            n_optional = len(optional_set & window)
             metrics[f"strict_recall_{k}"] = (
-                len(matched_strict) / len(norm_expected) if norm_expected else 0.0
+                n_strict / len(norm_expected) if norm_expected else 0.0
             )
-
-            # Optional Recall@k
             metrics[f"optional_recall_{k}"] = (
-                len(matched_optional) / len(norm_optional) if norm_optional else 1.0
+                n_optional / len(norm_optional) if norm_optional else 1.0
             )
-
-            # Composite Weighted Recall@k
-            accumulated_weight = (len(matched_strict) * 1.0) + (
-                len(matched_optional) * 0.3
-            )
-
             metrics[f"weighted_recall_{k}"] = (
-                accumulated_weight / max_total_weight if max_total_weight > 0 else 0.0
+                (n_strict * 1.0 + n_optional * 0.3) / max_total_weight
+                if max_total_weight > 0
+                else 0.0
             )
 
-        # Strict MRR
+        # Strict MRR: reciprocal rank of the FIRST expected file.
         strict_mrr = 0.0
-        for rank, r_path in enumerate(retrieved_paths, start=1):
-            norm_r = normalize(r_path)
-            if any(t in norm_r or norm_r.endswith(t) for t in norm_expected):
+        for rank, f in enumerate(ranked_files, start=1):
+            if f in expected_set:
                 strict_mrr = 1.0 / rank
                 break
         metrics["strict_mrr"] = strict_mrr
+
+        # Complete MRR: reciprocal rank at which ALL expected files have appeared.
+        # For multi-file (cross-repo) questions this genuinely requires every golden
+        # file to be retrieved — 0 if any is missing from the results.
+        remaining = set(expected_set)
+        complete_mrr = 0.0
+        for rank, f in enumerate(ranked_files, start=1):
+            remaining.discard(f)
+            if not remaining:
+                complete_mrr = 1.0 / rank
+                break
+        metrics["complete_mrr"] = complete_mrr
 
         return metrics
 
@@ -249,12 +265,20 @@ class RetrievalEvaluator:
     async def run(self):
         logger.info("Initiating Comparative Ablation Benchmark Run...")
 
+        # The canonical dataset writes eval/report.md (the always-current freeze);
+        # any other dataset (e.g. the held-out set) writes its own report and does
+        # NOT wipe the main traces or clobber report.md.
+        dataset_stem = Path(self.dataset_path).stem
+        is_main = dataset_stem == "dataset_v4"
+        report_path = "eval/report.md" if is_main else f"eval/report_{dataset_stem}.md"
+
         # Clean-run hygiene: wipe stale per-question traces so an interrupted or
         # older-schema run can't leave orphaned files that skew later analysis.
-        traces_dir = os.path.join("eval", "traces")
-        if os.path.isdir(traces_dir):
-            shutil.rmtree(traces_dir)
-        os.makedirs(traces_dir, exist_ok=True)
+        if is_main:
+            traces_dir = os.path.join("eval", "traces")
+            if os.path.isdir(traces_dir):
+                shutil.rmtree(traces_dir)
+            os.makedirs(traces_dir, exist_ok=True)
 
         # Clean incremental ablation: each config adds exactly ONE component over
         # the previous, so the marginal effect of BM25 fusion, cross-repo
@@ -303,6 +327,7 @@ class RetrievalEvaluator:
 
         metric_labels = [
             "Strict MRR",
+            "Complete MRR (all files)",
             "Repository Recall",
             "Strict Recall@1",
             "Optional Recall@1",
@@ -322,6 +347,7 @@ class RetrievalEvaluator:
         def pull_metrics(df: pd.DataFrame) -> List[float]:
             return [
                 df["strict_mrr"].mean(),
+                df["complete_mrr"].mean(),
                 df["repository_recall"].mean(),
                 df["strict_recall_1"].mean(),
                 df["optional_recall_1"].mean(),
@@ -357,48 +383,77 @@ class RetrievalEvaluator:
             "Hybrid + Repo Expansion + Cross-Encoder": df_cross,
         }
         category_order = ["fastapi", "qdrant", "cross-repo"]
-        split_rows = []
-        for cat in category_order:
-            row = {"Category": cat}
-            for name, df in configs.items():
-                sub = df[df["category"] == cat]
-                row[name] = round(sub["strict_mrr"].mean(), 4) if len(sub) else float("nan")
-            split_rows.append(row)
-        df_split = pd.DataFrame(split_rows)
+
+        def category_table(metric: str) -> pd.DataFrame:
+            rows = []
+            for cat in category_order:
+                row = {"Category": cat}
+                for name, df in configs.items():
+                    sub = df[df["category"] == cat]
+                    row[name] = (
+                        round(sub[metric].mean(), 4) if len(sub) else float("nan")
+                    )
+                rows.append(row)
+            return pd.DataFrame(rows)
+
+        df_split = category_table("strict_mrr")
+        df_split_complete = category_table("complete_mrr")
 
         report_md = f"""# Retrieval Layer Ablation Benchmark Report
 Generated on: {time.strftime("%Y-%m-%d")}
 
 Embedding model: `{settings.DENSE_EMBEDDING_MODEL}` | Collection: `{settings.COLLECTION_NAME}`
 
-Dataset: `eval/dataset_v3.json` ({len(self.dataset)} questions). Retrieval-only
-metrics (no LLM generation). File-level strict matching against golden files.
+Dataset: `{self.dataset_path}` ({len(self.dataset)} questions). Retrieval-only
+metrics (no LLM generation). File-level exact matching against golden files;
+retrieved chunks are deduped to unique files before scoring.
+
+- **Strict MRR** — reciprocal rank of the first golden file.
+- **Complete MRR** — reciprocal rank at which *all* golden files appear (0 if any
+  is missing); for cross-repo questions this requires both repositories.
 
 ## Aggregated Pipeline Performance Comparison
 {df_summary.to_markdown(index=False)}
 
 ## Strict MRR by Question Category
 {df_split.to_markdown(index=False)}
+
+## Complete MRR by Question Category (all golden files retrieved)
+{df_split_complete.to_markdown(index=False)}
 """
-        with open("eval/report.md", "w") as f:
+        with open(report_path, "w", encoding="utf-8") as f:
             f.write(report_md)
 
-        # Archive a timestamped copy so every run keeps a defensible baseline for
-        # before/after comparison (report.md itself is the always-current one).
-        archive_dir = os.path.join("eval", "archive")
-        os.makedirs(archive_dir, exist_ok=True)
-        stamp = time.strftime("%Y%m%d_%H%M%S")
-        model_slug = settings.DENSE_EMBEDDING_MODEL.split("/")[-1].replace(".", "-")
-        archive_name = f"report_{stamp}_{model_slug}.md"
-        with open(os.path.join(archive_dir, archive_name), "w") as f:
-            f.write(report_md)
-
-        logger.info(
-            "Benchmarks executed. Traces + 'eval/report.md' written; "
-            f"baseline archived to eval/archive/{archive_name}."
-        )
+        if is_main:
+            # Archive a timestamped copy so every freeze keeps a defensible
+            # baseline for before/after comparison (report.md stays current).
+            archive_dir = os.path.join("eval", "archive")
+            os.makedirs(archive_dir, exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            model_slug = settings.DENSE_EMBEDDING_MODEL.split("/")[-1].replace(".", "-")
+            archive_name = f"report_{stamp}_{model_slug}.md"
+            with open(
+                os.path.join(archive_dir, archive_name), "w", encoding="utf-8"
+            ) as f:
+                f.write(report_md)
+            logger.info(
+                f"Benchmarks executed. Traces + '{report_path}' written; "
+                f"baseline archived to eval/archive/{archive_name}."
+            )
+        else:
+            logger.info(f"Benchmarks executed. Report written to '{report_path}'.")
 
 
 if __name__ == "__main__":
+    import argparse
+
     setup_logging()
-    asyncio.run(RetrievalEvaluator().run())
+    parser = argparse.ArgumentParser(description="Retrieval ablation benchmark.")
+    parser.add_argument(
+        "--dataset",
+        default="eval/dataset_v4.json",
+        help="Eval dataset JSON (default: eval/dataset_v4.json). "
+        "Use eval/dataset_v4_holdout.json for the held-out check.",
+    )
+    args = parser.parse_args()
+    asyncio.run(RetrievalEvaluator(dataset_path=args.dataset).run())

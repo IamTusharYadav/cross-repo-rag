@@ -133,7 +133,7 @@ elif view == "Benchmarks":
     st.title("Retrieval benchmark")
     st.markdown(
         "Ablation across retrieval configs on the 30-question benchmark "
-        "(`eval/dataset_v3.json`). Methodology and history: `docs/decisions.md`."
+        "(`eval/dataset_v4.json`). Methodology and history: `docs/decisions.md`."
     )
     if EVAL_REPORT_PATH.exists():
         st.markdown(EVAL_REPORT_PATH.read_text(encoding="utf-8"))

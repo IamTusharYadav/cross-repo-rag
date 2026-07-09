@@ -64,6 +64,48 @@ def test_no_hits_gives_zero_metrics():
     assert metrics["strict_recall_10"] == 0.0
 
 
+def test_complete_mrr_requires_all_expected_files():
+    # complete_mrr = 1 / rank at which the LAST golden file appears.
+    m = RetrievalEvaluator._calculate_metrics(
+        expected_files=["a/one.py", "b/two.py"],
+        optional_files=[],
+        retrieved_paths=["a/one.py", "z/other.py", "b/two.py"],
+    )
+    assert m["strict_mrr"] == 1.0  # first golden at rank 1
+    assert m["complete_mrr"] == 1.0 / 3  # both present only by rank 3
+
+
+def test_complete_mrr_zero_when_a_golden_file_is_missing():
+    m = RetrievalEvaluator._calculate_metrics(
+        expected_files=["a/one.py", "b/two.py"],
+        optional_files=[],
+        retrieved_paths=["a/one.py", "a/three.py"],
+    )
+    assert m["strict_mrr"] == 1.0
+    assert m["complete_mrr"] == 0.0  # b/two.py never retrieved
+
+
+def test_duplicate_chunks_dedupe_before_recall_window():
+    # Three chunks of the same first file must not push the golden out of @3.
+    m = RetrievalEvaluator._calculate_metrics(
+        expected_files=["pkg/target.py"],
+        optional_files=[],
+        retrieved_paths=["a/x.py", "a/x.py", "a/x.py", "pkg/target.py"],
+    )
+    assert m["strict_mrr"] == 0.5  # dedup -> [a/x.py, pkg/target.py]
+    assert m["strict_recall_3"] == 1.0
+
+
+def test_exact_match_treats_sync_and_async_client_as_distinct():
+    # qdrant_client.py must NOT match async_qdrant_client.py.
+    m = RetrievalEvaluator._calculate_metrics(
+        expected_files=["qc/qdrant_client.py"],
+        optional_files=[],
+        retrieved_paths=["qc/async_qdrant_client.py", "qc/qdrant_client.py"],
+    )
+    assert m["strict_mrr"] == 0.5  # async file (rank 1) ignored; exact at rank 2
+
+
 # Reranker
 def _doc(doc_id, file_path, score, symbol=None):
     return RetrievedDocument(

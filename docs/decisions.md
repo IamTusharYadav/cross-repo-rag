@@ -146,6 +146,27 @@ This document records the architectural decisions, trade-offs, and evidence behi
 
 ---
 
+## 13. Golden-Dataset Audit & Eval-Metric Correction (v4)
+
+* **Context**: before trusting the embedder A/B, the golden set (`dataset_v3`) and the metric code were audited by tracing every question to source. Several problems were *deflating* scores and mis-measuring the headline capability.
+* **Dataset defects fixed (→ `dataset_v4.json`)**:
+  * **Mislabeled goldens** (retriever found the right file, scored a miss): Q17 "collections deleted" pointed at `local_collection.py` (which deletes *points*) instead of `qdrant_client.py::delete_collection`; Q14 "vector search" and Q15 "payload filters" pointed at the local backend / README instead of the user-facing API / `local/payload_filters.py`. Relabeled to the file that actually answers each question.
+  * **Broken path**: Q10 optional `fastapi/middleware.py` doesn't exist (it's a package) → `fastapi/middleware/__init__.py`.
+  * **Cross-repo redundancy**: 7 of 10 cross-repo questions shared just 2 golden pairs; replaced with 10 **distinct** pairs so the differentiator isn't measured on 2 files.
+* **Eval-logic defects fixed (`_calculate_metrics`)**:
+  * Recall@k and MRR ran over the per-**chunk** list, so duplicate chunks of one file filled the window and shifted ranks → **dedupe to unique files first**.
+  * Substring/`endswith` matching → **exact** normalised-path match (so `qdrant_client.py` ≠ `async_qdrant_client.py`).
+  * Repository Recall used a hardcoded `[:20]` window → now all retrieved files.
+  * "Cross-repo MRR" fired on the *first* golden hit — a cross-repo question could score 1.0 while missing an entire repo. Added **Complete MRR** = reciprocal rank at which *all* golden files appear (0 if any missing); for cross-repo it requires both repos.
+* **Held-out set**: added `dataset_v4_holdout.json` (8 new, source-verified questions, never used for tuning) to check overfitting from iterating on the same 30 (the risk Decision 5 warned about).
+* **Findings (Benchmark G)**:
+  * Corrected metrics *raised* Strict MRR (fixing the deflating mislabels + chunk-rank windows): Dense 0.34 → **0.451**. Dense stays the best config, so the production choice holds.
+  * **Complete MRR exposed that cross-repo retrieval is ~half-solved**: cross-repo Complete MRR ≈ **0.01** across all configs — the system reliably finds *one* relevant repo but almost never *both* golden files. Repository Recall (0.98, any file per repo) had masked this.
+  * **No overfitting**: on the held-out set Dense Strict MRR is **0.54 ≥ 0.45** on the tuned set (single-repo generalises); cross-repo Complete MRR is 0 on the held-out set too — a genuine capability gap, not a tuning artifact.
+* **Open problem (V2)**: cross-repo *completeness*. Candidate levers — a per-repo top-k floor so both repos always reach the final context, query decomposition into per-repo sub-queries, or accepting that neither repo contains real integration code and scoring accordingly.
+
+---
+
 ## Benchmark Results
 
 All runs use the 30-question benchmark from Decision 5.
@@ -298,3 +319,22 @@ The code-specific model wins Strict MRR (+19%), cross-repo MRR (+57%), and
 Recall@1, and is faster (distilled). It gives up a little deep recall
 (Recall@5/@10) and Repository Recall (0.90 → 0.87). Full 4-config table and live
 numbers: `eval/report.md`. bge remains a one-line revert in `config.py`.
+
+### Benchmark G — v4 dataset + corrected metrics (2026-07-09)
+
+`dataset_v4.json`, codesearch model, file-level **exact** matching with chunks
+deduped to unique files (see Decision 13). Strict MRR = first golden file;
+Complete MRR = rank at which *all* golden files appear.
+
+| Config | Strict MRR | Complete MRR | Repo Recall | Recall@10 | P95 (ms) |
+|:--|--:|--:|--:|--:|--:|
+| **Dense** ⭐ | **0.451** | **0.286** | 0.917 | 0.650 | 71 |
+| Hybrid (Dense+BM25+RRF) | 0.437 | 0.270 | 0.983 | 0.683 | 61 |
+| Hybrid + Repo Expansion | 0.403 | 0.253 | 0.983 | 0.683 | 181 |
+| + Cross-Encoder | 0.367 | 0.225 | 0.983 | 0.683 | 12687 |
+
+Strict MRR by category (Dense): fastapi 0.475, qdrant 0.436, cross-repo 0.442.
+**Complete MRR by category (Dense): fastapi 0.475, qdrant 0.368, cross-repo 0.014**
+— the headline finding: cross-repo questions rarely retrieve *both* golden files.
+Held-out set (`dataset_v4_holdout.json`, 8 Qs): Dense Strict MRR 0.54 (≥ tuned
+0.45) → single-repo retrieval generalises; cross-repo Complete MRR is 0 there too.

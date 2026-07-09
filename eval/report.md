@@ -3,31 +3,44 @@ Generated on: 2026-07-09
 
 Embedding model: `flax-sentence-embeddings/st-codesearch-distilroberta-base` | Collection: `cross_repo_rag_codesearch`
 
-Dataset: `eval/dataset_v3.json` (30 questions). Retrieval-only
-metrics (no LLM generation). File-level strict matching against golden files.
+Dataset: `eval/dataset_v4.json` (30 questions). Retrieval-only
+metrics (no LLM generation). File-level exact matching against golden files;
+retrieved chunks are deduped to unique files before scoring.
+
+- **Strict MRR** — reciprocal rank of the first golden file.
+- **Complete MRR** — reciprocal rank at which *all* golden files appear (0 if any
+  is missing); for cross-repo questions this requires both repositories.
 
 ## Aggregated Pipeline Performance Comparison
-| Metric Layer       |   Dense Baseline |   Hybrid (Dense + BM25 + RRF) |   Hybrid + Repo Expansion |   Hybrid + Repo Expansion + Cross-Encoder |
-|:-------------------|-----------------:|------------------------------:|--------------------------:|------------------------------------------:|
-| Strict MRR         |         0.34039  |                      0.303789 |                  0.268387 |                                 0.28302   |
-| Repository Recall  |         0.866667 |                      0.95     |                  0.95     |                                 0.966667  |
-| Strict Recall@1    |         0.2      |                      0.166667 |                  0.133333 |                                 0.0888889 |
-| Optional Recall@1  |         0.111111 |                      0.119444 |                  0.111111 |                                 0.0888889 |
-| Weighted Recall@1  |         0.167705 |                      0.148576 |                  0.12069  |                                 0.0952305 |
-| Strict Recall@3    |         0.283333 |                      0.227778 |                  0.211111 |                                 0.288889  |
-| Optional Recall@3  |         0.169444 |                      0.178889 |                  0.187222 |                                 0.172222  |
-| Weighted Recall@3  |         0.245727 |                      0.214349 |                  0.206313 |                                 0.231403  |
-| Strict Recall@5    |         0.344444 |                      0.327778 |                  0.327778 |                                 0.4       |
-| Optional Recall@5  |         0.205556 |                      0.270556 |                  0.270556 |                                 0.220556  |
-| Weighted Recall@5  |         0.292055 |                      0.31048  |                  0.31048  |                                 0.333522  |
-| Strict Recall@10   |         0.511111 |                      0.483333 |                  0.483333 |                                 0.561111  |
-| Optional Recall@10 |         0.275    |                      0.34     |                  0.356667 |                                 0.278889  |
-| Weighted Recall@10 |         0.417858 |                      0.426038 |                  0.432288 |                                 0.457083  |
-| P95 Latency (ms)   |        68.7641   |                     63.2436   |                171.845    |                              8601.63      |
+| Metric Layer             |   Dense Baseline |   Hybrid (Dense + BM25 + RRF) |   Hybrid + Repo Expansion |   Hybrid + Repo Expansion + Cross-Encoder |
+|:-------------------------|-----------------:|------------------------------:|--------------------------:|------------------------------------------:|
+| Strict MRR               |         0.451178 |                      0.437302 |                  0.403413 |                                  0.367222 |
+| Complete MRR (all files) |         0.28578  |                      0.269762 |                  0.25254  |                                  0.225185 |
+| Repository Recall        |         0.916667 |                      0.983333 |                  0.983333 |                                  0.983333 |
+| Strict Recall@1          |         0.233333 |                      0.25     |                  0.2      |                                  0.133333 |
+| Optional Recall@1        |         0.127778 |                      0.1      |                  0.122222 |                                  0.111111 |
+| Weighted Recall@1        |         0.196711 |                      0.197089 |                  0.169737 |                                  0.122807 |
+| Strict Recall@3          |         0.5      |                      0.35     |                  0.35     |                                  0.4      |
+| Optional Recall@3        |         0.222222 |                      0.255556 |                  0.255556 |                                  0.238889 |
+| Weighted Recall@3        |         0.408966 |                      0.318052 |                  0.318052 |                                  0.345598 |
+| Strict Recall@5          |         0.533333 |                      0.55     |                  0.583333 |                                  0.516667 |
+| Optional Recall@5        |         0.338889 |                      0.327778 |                  0.327778 |                                  0.338889 |
+| Weighted Recall@5        |         0.468402 |                      0.477725 |                  0.498558 |                                  0.462743 |
+| Strict Recall@10         |         0.65     |                      0.683333 |                  0.683333 |                                  0.683333 |
+| Optional Recall@10       |         0.444444 |                      0.422222 |                  0.422222 |                                  0.405556 |
+| Weighted Recall@10       |         0.585498 |                      0.594871 |                  0.594871 |                                  0.588621 |
+| P95 Latency (ms)         |        70.7381   |                     61.2229   |                180.565    |                              12687.2      |
 
 ## Strict MRR by Question Category
 | Category   |   Dense Baseline |   Hybrid (Dense + BM25 + RRF) |   Hybrid + Repo Expansion |   Hybrid + Repo Expansion + Cross-Encoder |
 |:-----------|-----------------:|------------------------------:|--------------------------:|------------------------------------------:|
-| fastapi    |           0.3607 |                        0.2924 |                    0.291  |                                    0.2979 |
-| qdrant     |           0.4244 |                        0.416  |                    0.3663 |                                    0.3167 |
-| cross-repo |           0.236  |                        0.2029 |                    0.1478 |                                    0.2345 |
+| fastapi    |           0.475  |                        0.3343 |                    0.3376 |                                    0.3478 |
+| qdrant     |           0.4361 |                        0.605  |                    0.5    |                                    0.4228 |
+| cross-repo |           0.4424 |                        0.3726 |                    0.3726 |                                    0.3311 |
+
+## Complete MRR by Question Category (all golden files retrieved)
+| Category   |   Dense Baseline |   Hybrid (Dense + BM25 + RRF) |   Hybrid + Repo Expansion |   Hybrid + Repo Expansion + Cross-Encoder |
+|:-----------|-----------------:|------------------------------:|--------------------------:|------------------------------------------:|
+| fastapi    |           0.475  |                        0.3343 |                    0.3376 |                                    0.3478 |
+| qdrant     |           0.3681 |                        0.475  |                    0.42   |                                    0.3278 |
+| cross-repo |           0.0143 |                        0      |                    0      |                                    0      |

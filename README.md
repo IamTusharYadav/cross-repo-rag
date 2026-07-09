@@ -29,28 +29,35 @@ negative result that led to *removing* a feature.
 - **Honest evaluation** — 30 hand-written questions (10 FastAPI, 10 Qdrant, 10
   cross-repo), scored on strict MRR, Repository Recall, and Recall@k.
 
-## Results (2026-07-09)
+## Results (v4, 2026-07-09)
 
-Retrieval-only, file-level strict matching, 30 questions. Full table +
-methodology in [`eval/report.md`](eval/report.md) and
-[`docs/decisions.md`](docs/decisions.md).
+Retrieval-only, **file-level exact** matching, 30 questions (chunks deduped to
+unique files before scoring). Full table + methodology in
+[`eval/report.md`](eval/report.md) and [`docs/decisions.md`](docs/decisions.md).
 
-| Config | Strict MRR | Repository Recall | Recall@10 | P95 latency |
-|:--|--:|--:|--:|--:|
-| **Dense only** ⭐ | **0.340** | 0.867 | 0.511 | **69 ms** |
-| Hybrid (Dense + BM25 + RRF) | 0.304 | 0.950 | 0.483 | 63 ms |
-| Hybrid + Repo Expansion | 0.268 | 0.950 | 0.483 | 172 ms |
-| + Cross-Encoder | 0.283 | 0.967 | 0.561 | 8602 ms |
+| Config | Strict MRR | Complete MRR | Repo Recall | Recall@10 | P95 |
+|:--|--:|--:|--:|--:|--:|
+| **Dense only** ⭐ | **0.451** | **0.286** | 0.917 | 0.65 | **71 ms** |
+| Hybrid (Dense + BM25 + RRF) | 0.437 | 0.270 | 0.983 | 0.683 | 61 ms |
+| Hybrid + Repo Expansion | 0.403 | 0.253 | 0.983 | 0.683 | 181 ms |
+| + Cross-Encoder | 0.367 | 0.225 | 0.983 | 0.683 | 12687 ms |
 
-⭐ = shipped production config. Two measured decisions drive it:
+⭐ = shipped production config. Three measured decisions drive it:
 
 - **Embedding A/B:** a code-specific model (`st-codesearch-distilroberta-base`)
-  beat general-purpose `bge-base-en-v1.5` by **+19% Strict MRR** (+57% on
-  cross-repo questions) *and* runs faster — it's distilled. bge is kept as a
-  one-line revert in `config.py`.
+  beat general-purpose `bge-base-en-v1.5` (+19% MRR) and runs faster — it's
+  distilled. bge is a one-line revert in `config.py`.
 - **Dense beats "more":** BM25 fusion, repo expansion, and a cross-encoder each
-  *lowered* MRR here. Hybrid buys higher Repository Recall (0.95 vs 0.87) at the
-  cost of ranking quality — a documented trade-off, not an oversight.
+  *lowered* MRR here. Hybrid buys marginally higher Repository Recall (0.98 vs
+  0.92) — a documented trade-off.
+- **Honest limitation — cross-repo is half-solved.** `Complete MRR` (requires
+  *all* golden files, not just the first) exposes that cross-repo questions
+  almost never retrieve *both* the FastAPI and Qdrant golden files (cross-repo
+  Complete MRR ≈ 0.01). Strict MRR and Repository Recall hid this. On a
+  **held-out** set the single-repo results generalize (Dense Strict MRR 0.54 ≥
+  tuned 0.45), so the system isn't overfit — cross-repo *completeness* is the
+  genuine open problem. The dataset + metrics were audited and corrected in
+  [`docs/decisions.md`](docs/decisions.md) (Decision 13).
 
 ## Architecture
 
@@ -99,7 +106,7 @@ curl -s localhost:8000/query -H 'content-type: application/json' \
 
 ```bash
 python -m eval.run_eval        # writes eval/report.md + per-question traces
-pytest -q                      # 20 logic tests (metrics math, reranker order, redaction, budget, ledger)
+pytest -q                      # 25 logic tests (metrics math, complete-MRR, dedupe, reranker order, redaction, budget)
 ```
 
 ## Docker
