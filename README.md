@@ -1,145 +1,198 @@
 # Cross-Repository RAG
 
-Answer technical questions that span **multiple codebases at once**. This system
-indexes the [FastAPI](https://github.com/fastapi/fastapi) and
-[Qdrant Python client](https://github.com/qdrant/qdrant-client) repositories
-together and answers cross-library questions — e.g. *"How do I initialize a
-Qdrant client and use it inside a FastAPI application?"* — pulling evidence from
-both repos in a single response.
+**Ask one question that spans two codebases — get an answer grounded in both.**
 
-The differentiator is not the pipeline; it's the **measurement**. Every retrieval
-claim is backed by a reproducible ablation (`eval/report.md`), including a
-negative result that led to *removing* a feature.
+This system indexes the [FastAPI](https://github.com/fastapi/fastapi) and
+[Qdrant Python client](https://github.com/qdrant/qdrant-client) repositories
+*together* and answers integration questions no single doc site covers — e.g.
+*"How should an `AsyncQdrantClient` be initialized inside a FastAPI lifespan?"* —
+pulling evidence from **both** repos in one response.
+
+[![Live Demo](https://img.shields.io/badge/live-crossrepo.tusharyadav.dev-2ea44f?style=flat-square)](https://crossrepo.tusharyadav.dev)
+[![API](https://img.shields.io/badge/API-api.tusharyadav.dev%2Fdocs-blue?style=flat-square)](https://api.tusharyadav.dev/docs)
+[![CI](https://github.com/IamTusharYadav/cross-repo-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/IamTusharYadav/cross-repo-rag/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10-3776ab?style=flat-square&logo=python&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-27%20passing-2ea44f?style=flat-square)
+
+> ### 🔗 Try it live
+> **Demo:** [https://crossrepo.tusharyadav.dev](https://crossrepo.tusharyadav.dev) &nbsp;·&nbsp; **API docs:** [https://api.tusharyadav.dev/docs](https://api.tusharyadav.dev/docs)
+>
+> Hosted on a Hetzner VPS using Docker Compose, with Caddy as a reverse proxy providing automatic Let's Encrypt TLS certificates. Uses Qdrant Cloud as the managed vector database for embedding storage, similarity search, and retrieval.
 
 ---
 
-## What it does
+## The differentiator is the measurement
 
-- **Incremental ingestion** — AST-aware Python chunking + Markdown header
-  chunking, SHA-256 change detection in SQLite, deterministic UUID5 point IDs,
-  post-upsert drift pruning, and deleted-file reconciliation. Re-running only
-  re-embeds what changed.
-- **Dense retrieval** — a code-specific embedding model
-  (`st-codesearch-distilroberta-base`), chosen by A/B over general-purpose
-  `bge-base-en-v1.5` (+19% MRR). BM25 fusion, repository-scoped expansion, and a
-  cross-encoder are all implemented and benchmarked — and each *lost* to plain
-  dense on this corpus (see Results).
-- **Grounded generation** — a Groq→Cerebras model cascade with strict JSON output
-  (answer / supporting symbols / limitations) and a token-budgeted context.
-- **Honest evaluation** — 30 hand-written questions (10 FastAPI, 10 Qdrant, 10
-  cross-repo), scored on strict MRR, Repository Recall, and Recall@k.
+Most RAG portfolios show a pipeline. This one shows **evidence**. Every retrieval
+claim is backed by a reproducible ablation (`eval/report.md`), and the design was
+driven by results — including **negative** ones that led to *removing* features
+rather than shipping them:
 
-## Results (v4, 2026-07-09)
+- A **cross-encoder reranker** was built, benchmarked, and **dropped** — it lowered
+  MRR and cost 12 s/query.
+- Two **cross-repo completeness** fixes (query-every-repo, LLM query decomposition)
+  were built and **both failed** — which correctly diagnosed the gap as a *dataset*
+  problem, not a retrieval one.
+- Every decision, trade-off, and dead end is logged in
+  [`docs/decisions.md`](docs/decisions.md) — 15 ADRs with benchmark tables.
 
-Retrieval-only, **file-level exact** matching, 30 questions (chunks deduped to
-unique files before scoring). Full table + methodology in
-[`eval/report.md`](eval/report.md) and [`docs/decisions.md`](docs/decisions.md).
+---
+
+## Results
+
+Retrieval-only, **file-level exact** matching, 30 hand-written questions (10 FastAPI /
+10 Qdrant / 10 cross-repo), chunks deduped to unique files before scoring. Full
+methodology: [`eval/report.md`](eval/report.md) · [`docs/decisions.md`](docs/decisions.md).
 
 | Config | Strict MRR | Complete MRR | Repo Recall | Recall@10 | P95 |
 |:--|--:|--:|--:|--:|--:|
 | Dense only | 0.451 | 0.286 | 0.917 | 0.65 | **74 ms** |
 | Hybrid (Dense + BM25 + RRF) | 0.425 | 0.280 | 0.983 | 0.717 | 75 ms |
 | **Hybrid + Repo Expansion** ⭐ | 0.445 | 0.284 | **0.983** | **0.717** | 220 ms |
-| + Cross-Encoder | 0.404 | 0.246 | 0.983 | 0.70 | 12399 ms |
+| + Cross-Encoder | 0.404 | 0.246 | 0.983 | 0.70 | 12 399 ms |
 
-⭐ = shipped production config. Three measured decisions drive it:
+**⭐ shipped config.** Dense and Hybrid + Repo Expansion *tie* on overall MRR
+(0.451 vs 0.445), so the tiebreaker is the capability this project is about:
+Hybrid + Repo Expansion wins **Repository Recall** (0.98 vs 0.92), **cross-repo
+Complete MRR** (0.083 vs 0.014, **6×**), and Recall@10 — for ~150 ms. Plain Dense
+is a one-line revert (`config.py`).
 
-- **Embedding A/B:** a code-specific model (`st-codesearch-distilroberta-base`)
-  beat general-purpose `bge-base-en-v1.5` (+19% MRR) and runs faster — it's
-  distilled. bge is a one-line revert in `config.py`.
-- **Hybrid + Repo Expansion for the cross-repo job:** Dense and Hybrid + Repo
-  Expansion *tie* on overall MRR (0.451 vs 0.445), so the tiebreaker is the
-  capability this project is about — Hybrid + Repo Expansion wins Repository
-  Recall (0.98 vs 0.92), cross-repo Complete MRR (**0.083 vs 0.014, 6×**), and
-  Recall@10, for ~150 ms. It costs top-1 precision on single-repo FastAPI
-  questions — a documented trade-off (`docs/decisions.md`, Decision 15). Plain
-  Dense is a one-line revert. The cross-encoder *lowered* MRR and is not shipped.
-- **Honest limitation — cross-repo completeness.** `Complete MRR` (requires
-  *all* golden files, not just the first) exposes that cross-repo questions
-  rarely retrieve *both* the FastAPI and Qdrant golden files — Strict MRR and
-  Repository Recall hid this. Diagnosing it is the most interesting part of the
-  project: two structural retrieval fixes (query every repo; LLM query
-  decomposition) *both failed* to move it, which traced the root cause to
-  **synthetic golden labels** — questions pointing at framework-internal files
-  that don't contain the answer. Correcting those to the genuine usage docs
-  lifted cross-repo Complete MRR from ≈ 0.01 to ≈ 0.08 (no LLM). It stays low
-  because the metric is **mathematically capped at 0.5** for two-file questions
-  (earliest both can appear is ranks 1–2). A **held-out** set confirms no
-  overfit (Dense Strict MRR 0.54 ≥ tuned 0.45). Full diagnosis:
-  [`docs/decisions.md`](docs/decisions.md) (Decisions 13–14, Stages 0–3).
+<details>
+<summary><b>The most interesting finding — cross-repo completeness</b></summary>
+
+`Complete MRR` (requires *all* golden files, not just the first) revealed that
+cross-repo questions rarely retrieve *both* the FastAPI and Qdrant files — Strict
+MRR and Repository Recall had hidden it. Two structural retrieval fixes both failed
+to move it, which traced the root cause to **synthetic golden labels**: questions
+pointing at framework-*internal* files that don't contain the answer. Relabeling
+those to the genuine usage docs lifted cross-repo Complete MRR from ≈ 0.01 to ≈ 0.08
+**with no LLM**. It stays low because the metric is **mathematically capped at 0.5**
+for two-file questions (both can first co-occur at ranks 1–2). A held-out set
+confirms no overfit (Dense Strict MRR 0.54 ≥ tuned 0.45). Full write-up:
+[`docs/decisions.md`](docs/decisions.md), Decisions 13–15.
+</details>
+
+---
 
 ## Architecture
 
-```
-             ingest.py (CLI, incremental)              query (FastAPI /query)
-                     │                                          │
-   AST + Markdown chunk → redact → embed ──┐        embed(query) → hybrid search
-                     │                     ▼                     │ (dense + BM25, RRF)
-             SQLite ledger          Qdrant Cloud  ◄─────── repo-scoped expansion
-          (SHA-256, drift prune)   (dense + sparse)                │
-                                                          token-budgeted context
-                                                                  │
-                                                    Groq → Cerebras cascade (JSON)
-                                                                  │
-                                                       answer + symbols + limits
+```mermaid
+flowchart LR
+    subgraph Ingest["Ingestion — incremental"]
+        direction TB
+        SRC[FastAPI + Qdrant<br/>source files] --> CH[AST + Markdown<br/>chunking]
+        CH --> RD[redact secrets]
+        RD --> EM[embed<br/>code-specific model]
+        LED[(SQLite ledger<br/>SHA-256 · drift prune)] -. skip unchanged .-> CH
+    end
+    EM --> VDB[(Qdrant Cloud<br/>dense + BM25)]
+    subgraph Query["Query — online, FastAPI"]
+        direction TB
+        Q[question] --> HS[hybrid search<br/>dense + BM25 + RRF]
+        HS --> EX[repo-scoped<br/>expansion]
+        EX --> CTX[token-budgeted<br/>context]
+        CTX --> LLM[Groq → Cerebras<br/>cascade · JSON]
+        LLM --> ANS[answer + sources<br/>+ limitations]
+    end
+    VDB --> HS
 ```
 
-- API: `src/main.py` (FastAPI). Retrieval: `src/retriever/`. Generation:
-  `src/generation/`. Ingestion: `src/ingest.py` + `src/db/`. Config:
-  `src/core/config.py` (pydantic-settings). Dashboard: `app.py` (Streamlit).
+| Layer | Location | Notes |
+|:--|:--|:--|
+| **Ingestion** | `src/ingest.py`, `src/chunkers/`, `src/db/` | Incremental: SHA-256 ledger, deterministic UUID5 IDs, drift pruning, deleted-file reconciliation |
+| **Retrieval** | `src/retriever/` | Hybrid dense+BM25 (RRF), repo-scoped expansion; reranker & decomposition are pluggable strategies |
+| **Generation** | `src/generation/` | Groq→Cerebras cascade, strict JSON output, token-budgeted prompt |
+| **API** | `src/main.py` | FastAPI — `/query`, `/retrieve`, `/health`, `/metrics` |
+| **Dashboard** | `app.py` | Streamlit — live query, retrieval inspector, benchmark viewer |
+| **Config** | `src/core/config.py` | `pydantic-settings`; everything env-overridable |
 
-## Quickstart
+**Stack:** FastAPI · Qdrant Cloud · `sentence-transformers` (`st-codesearch-distilroberta-base`, 768-d) ·
+FastEmbed BM25 · Groq / Cerebras · Streamlit · Docker Compose · Caddy.
+
+---
+
+## Engineering highlights
+
+- **Idempotent ingestion.** Re-running only re-embeds changed files (SHA-256 ledger),
+  updates existing vectors in place (UUID5 identity), and prunes orphaned chunks — no
+  re-embed-everything on each run.
+- **Code-specific embeddings, chosen by A/B.** `st-codesearch-distilroberta-base` beat
+  general-purpose `bge-base-en-v1.5` by **+19% MRR** *and* runs faster (it's distilled).
+- **A benchmark you can trust.** Exact file-level matching, chunk→file dedupe, a
+  Strict *and* Complete MRR split by category, a **held-out set** to check overfitting,
+  and 27 logic tests over the metric math, dedupe, reranker order, and prompt budget.
+- **Grounded, structured output.** The model must answer only from retrieved context
+  and returns `{ answer, supporting_symbols, limitations }`; a Groq→Cerebras cascade
+  gives fallback without a single-provider dependency.
+
+---
+
+## Quickstart (local)
 
 ```bash
-python -m venv .venv && .venv/Scripts/activate      # Windows; use source .venv/bin/activate on *nix
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env                                 # fill in the keys below
-python -m src.ingest                                 # one-time: chunk + embed both repos into Qdrant
-uvicorn src.main:app --reload                        # API on :8000
-streamlit run app.py                                 # dashboard on :8501
+cp .env.example .env                                  # add your keys (below)
+
+python -m src.ingest                                  # one-time: chunk + embed both repos → Qdrant
+uvicorn src.main:app --reload                         # API  → http://localhost:8000
+streamlit run app.py                                  # dashboard → http://localhost:8501
 ```
 
 `.env` keys: `QDRANT_URL`, `QDRANT_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY`.
-`QDRANT_URL` is optional — leave it unset to use a local on-disk Qdrant.
+Leave `QDRANT_URL` unset to use a local on-disk Qdrant.
 
-### Query it
+**Query it:**
 
 ```bash
-curl -s localhost:8000/query -H 'content-type: application/json' \
-  -d '{"query":"How do I initialize a Qdrant client inside a FastAPI app?"}' | jq .answer
+curl -s https://api.tusharyadav.dev/query -H 'content-type: application/json' \
+  -d '{"query":"How should an AsyncQdrantClient be initialized in a FastAPI lifespan?"}' | jq .answer
 ```
 
-`GET /health` reports subsystem status; `GET /metrics` reports the active models.
-
-### Reproduce the benchmark
+**Reproduce the benchmark:**
 
 ```bash
 python -m eval.run_eval        # writes eval/report.md + per-question traces
-pytest -q                      # 25 logic tests (metrics math, complete-MRR, dedupe, reranker order, redaction, budget)
+pytest -q                      # 27 logic tests
 ```
+
+---
 
 ## Docker
 
-Qdrant is cloud-hosted, so only the app + dashboard run in containers:
+Qdrant is cloud-hosted, so only the app, dashboard, and TLS proxy run in containers:
 
 ```bash
-docker compose up --build      # api :8000, dashboard :8501
+docker compose up --build      # api :8000 · dashboard :8501 · caddy :80/:443
 ```
 
-Models (`st-codesearch-distilroberta-base` + the BM25 sparse model) are
-downloaded during the image build and cached in a volume. See `Dockerfile` and
-`docker-compose.yml`.
+The embedding models are baked into the image at build time (no cold download on
+first query). See [`Dockerfile`](Dockerfile) and [`docker-compose.yml`](docker-compose.yml).
 
-## Configuration knobs
+## Deployment
+
+The live demo runs on a **Hetzner CX** instance (2 vCPU / 4 GB, Nuremberg) via
+Docker Compose. **Caddy** reverse-proxies the dashboard and API and provisions
+**automatic Let's Encrypt TLS** — no certbot, auto-renewing. Qdrant stays on Qdrant
+Cloud (Frankfurt); the LLM cascade is API-hosted, so the box only runs a distilled
+embedder + BM25 (~1.5 GB RAM). A Hetzner firewall restricts inbound to 22/80/443.
+
+---
+
+## Configuration
 
 | Env var | Default | Meaning |
 |:--|:--|:--|
-| `RERANKER_STRATEGY` | `none` | `none` / `ast` / `cross_encoder` / `ast_cross_encoder`. Cross-encoder is off by default (see Benchmark E). |
-| `CORS_ORIGINS` | `["*"]` | JSON list of browser origins allowed to call the API. |
-| `LOG_LEVEL` | `INFO` | Root log level. |
+| `RERANKER_STRATEGY` | `none` | `none` / `ast` / `cross_encoder` / `ast_cross_encoder` — cross-encoder off by default (it lost the ablation) |
+| `DENSE_EMBEDDING_MODEL` | `st-codesearch-distilroberta-base` | Swap the dense model by env; `bge-base-en-v1.5` is the documented revert |
+| `CORS_ORIGINS` | `["*"]` | JSON list of browser origins allowed to call the API |
+| `LOG_LEVEL` | `INFO` | Root log level |
 
 ## Scope
 
-Public code only, no personal data. PII redaction is regex-based (secrets, and
-email/IP in Markdown). Streaming, GPU inference, and auth are intentionally out
-of scope for a portfolio demo.
+Public code only, no personal data. Secret/PII redaction is regex-based (secrets,
+plus email/IP in Markdown). Streaming, GPU inference, and auth are intentionally out
+of scope for a portfolio demo — see [`docs/decisions.md`](docs/decisions.md) for the
+reasoning behind every such call.
+```
+
