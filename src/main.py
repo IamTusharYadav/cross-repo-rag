@@ -4,9 +4,13 @@ import time
 import asyncio
 from contextlib import asynccontextmanager
 from typing import List, Optional
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, status, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 
 from src.db.vector_store import VectorStoreManager
 from src.retriever.encoder import EmbeddingService, CrossEncoderService
@@ -115,6 +119,29 @@ app.add_middleware(
 register_exception_handlers(app)
 
 
+# Rate limiting — cap abusive traffic on the public LLM-backed endpoints so a
+# script cannot drain the LLM API quota or pin the box. Behind the Caddy reverse
+# proxy the socket peer is the proxy, so the real client IP is the first hop in
+# X-Forwarded-For; fall back to the socket address when unproxied (local dev).
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    return forwarded.split(",")[0].strip() if forwarded else get_remote_address(request)
+
+
+limiter = Limiter(key_func=_client_ip)
+app.state.limiter = limiter
+
+
+async def _rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content={"detail": "Rate limit exceeded. Please slow down and retry shortly."},
+    )
+
+
+app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)
+
+
 # Input / Output Data Contract Layouts
 class QueryRequest(BaseModel):
     query: str = Field(
@@ -158,7 +185,8 @@ async def service_health_check():
 
 
 @app.post("/query", response_model=IntegratedRAGPayload, status_code=status.HTTP_200_OK)
-async def process_codebase_query(request: QueryRequest):
+@limiter.limit("10/minute")
+async def process_codebase_query(request: Request, payload: QueryRequest):
     """
     Executes an end-to-end multi-repository code search, builds context within the token budget,
     and runs the text generation cascade.
@@ -170,13 +198,13 @@ async def process_codebase_query(request: QueryRequest):
         )
 
     start_total_perf = time.perf_counter()
-    logger.info(f"Query received: '{request.query}'")
+    logger.info(f"Query received: '{payload.query}'")
 
     try:
         # Retrieve candidate chunks (list of RetrievedDocument).
-        with log_duration("api_query_retrieval_stage", query=request.query):
+        with log_duration("api_query_retrieval_stage", query=payload.query):
             retrieval_trace: RetrievalResult = await asyncio.to_thread(
-                retrieval_pipeline.retrieve, request.query
+                retrieval_pipeline.retrieve, payload.query
             )
         retrieved_docs = retrieval_trace.retrieved_documents
         logger.info(f"Retrieved {len(retrieved_docs)} chunks.")
@@ -187,7 +215,7 @@ async def process_codebase_query(request: QueryRequest):
         ):
             gen_result: GenerationResult = await asyncio.to_thread(
                 generator_service.generate,
-                query=request.query,
+                query=payload.query,
                 documents=retrieved_docs,
             )
 
@@ -199,7 +227,7 @@ async def process_codebase_query(request: QueryRequest):
             "query_audit %s",
             json.dumps(
                 {
-                    "query": request.query,
+                    "query": payload.query,
                     "citations": sorted({d.file_path for d in gen_result.used_documents}),
                     "latency_ms": {
                         "total": round(total_delta, 2),
@@ -215,7 +243,7 @@ async def process_codebase_query(request: QueryRequest):
 
         # Build the response.
         return IntegratedRAGPayload(
-            query=request.query,
+            query=payload.query,
             answer=gen_result.answer,
             supporting_symbols=gen_result.supporting_symbols,
             limitations=gen_result.limitations,
@@ -231,7 +259,7 @@ async def process_codebase_query(request: QueryRequest):
         # let the registered exception handlers translate them.
         raise
     except Exception:
-        logger.exception(f"Query processing failed for query: '{request.query}'")
+        logger.exception(f"Query processing failed for query: '{payload.query}'")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal error occurred while processing the query.",
@@ -246,7 +274,8 @@ class RetrievalPayload(BaseModel):
 
 
 @app.post("/retrieve", response_model=RetrievalPayload, status_code=status.HTTP_200_OK)
-async def retrieve_context(request: QueryRequest):
+@limiter.limit("30/minute")
+async def retrieve_context(request: Request, payload: QueryRequest):
     """Retrieval-only: returns ranked code chunks without invoking the LLM.
 
     Serves the eval harness, the dashboard's retrieval inspector, and any caller
@@ -259,14 +288,14 @@ async def retrieve_context(request: QueryRequest):
         )
 
     try:
-        with log_duration("api_retrieve_stage", query=request.query):
+        with log_duration("api_retrieve_stage", query=payload.query):
             retrieval_trace: RetrievalResult = await asyncio.to_thread(
-                retrieval_pipeline.retrieve, request.query
+                retrieval_pipeline.retrieve, payload.query
             )
     except BaseRAGException:
         raise
     except Exception:
-        logger.exception(f"Retrieval failed for query: '{request.query}'")
+        logger.exception(f"Retrieval failed for query: '{payload.query}'")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal error occurred while retrieving context.",
@@ -274,7 +303,7 @@ async def retrieve_context(request: QueryRequest):
 
     docs = retrieval_trace.retrieved_documents
     return RetrievalPayload(
-        query=request.query,
+        query=payload.query,
         documents=docs,
         retrieval_latency_ms=round(retrieval_trace.total_latency_ms, 2),
         document_count=len(docs),
