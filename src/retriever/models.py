@@ -12,6 +12,12 @@ class SearchStrategy(str, Enum):
 class ExpansionStrategy(str, Enum):
     NONE = "none"
     REPOSITORY = "repository"
+    ALL_REPOS = "all_repos"
+    # LLM rewrites the query into one focused sub-query per relevant repo, each
+    # retrieved repo-scoped and interleaved. Fixes the cross-repo completeness gap
+    # ALL_REPOS could not: the raw query misses the non-dominant repo's golden
+    # entirely (oracle diagnosis), a focused sub-query recovers it.
+    DECOMPOSE = "decompose"
 
 
 class RerankerStrategy(str, Enum):

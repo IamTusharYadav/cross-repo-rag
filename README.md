@@ -37,27 +37,36 @@ unique files before scoring). Full table + methodology in
 
 | Config | Strict MRR | Complete MRR | Repo Recall | Recall@10 | P95 |
 |:--|--:|--:|--:|--:|--:|
-| **Dense only** ⭐ | **0.451** | **0.286** | 0.917 | 0.65 | **71 ms** |
-| Hybrid (Dense + BM25 + RRF) | 0.437 | 0.270 | 0.983 | 0.683 | 61 ms |
-| Hybrid + Repo Expansion | 0.403 | 0.253 | 0.983 | 0.683 | 181 ms |
-| + Cross-Encoder | 0.367 | 0.225 | 0.983 | 0.683 | 12687 ms |
+| Dense only | 0.451 | 0.286 | 0.917 | 0.65 | **74 ms** |
+| Hybrid (Dense + BM25 + RRF) | 0.425 | 0.280 | 0.983 | 0.717 | 75 ms |
+| **Hybrid + Repo Expansion** ⭐ | 0.445 | 0.284 | **0.983** | **0.717** | 220 ms |
+| + Cross-Encoder | 0.404 | 0.246 | 0.983 | 0.70 | 12399 ms |
 
 ⭐ = shipped production config. Three measured decisions drive it:
 
 - **Embedding A/B:** a code-specific model (`st-codesearch-distilroberta-base`)
   beat general-purpose `bge-base-en-v1.5` (+19% MRR) and runs faster — it's
   distilled. bge is a one-line revert in `config.py`.
-- **Dense beats "more":** BM25 fusion, repo expansion, and a cross-encoder each
-  *lowered* MRR here. Hybrid buys marginally higher Repository Recall (0.98 vs
-  0.92) — a documented trade-off.
-- **Honest limitation — cross-repo is half-solved.** `Complete MRR` (requires
+- **Hybrid + Repo Expansion for the cross-repo job:** Dense and Hybrid + Repo
+  Expansion *tie* on overall MRR (0.451 vs 0.445), so the tiebreaker is the
+  capability this project is about — Hybrid + Repo Expansion wins Repository
+  Recall (0.98 vs 0.92), cross-repo Complete MRR (**0.083 vs 0.014, 6×**), and
+  Recall@10, for ~150 ms. It costs top-1 precision on single-repo FastAPI
+  questions — a documented trade-off (`docs/decisions.md`, Decision 15). Plain
+  Dense is a one-line revert. The cross-encoder *lowered* MRR and is not shipped.
+- **Honest limitation — cross-repo completeness.** `Complete MRR` (requires
   *all* golden files, not just the first) exposes that cross-repo questions
-  almost never retrieve *both* the FastAPI and Qdrant golden files (cross-repo
-  Complete MRR ≈ 0.01). Strict MRR and Repository Recall hid this. On a
-  **held-out** set the single-repo results generalize (Dense Strict MRR 0.54 ≥
-  tuned 0.45), so the system isn't overfit — cross-repo *completeness* is the
-  genuine open problem. The dataset + metrics were audited and corrected in
-  [`docs/decisions.md`](docs/decisions.md) (Decision 13).
+  rarely retrieve *both* the FastAPI and Qdrant golden files — Strict MRR and
+  Repository Recall hid this. Diagnosing it is the most interesting part of the
+  project: two structural retrieval fixes (query every repo; LLM query
+  decomposition) *both failed* to move it, which traced the root cause to
+  **synthetic golden labels** — questions pointing at framework-internal files
+  that don't contain the answer. Correcting those to the genuine usage docs
+  lifted cross-repo Complete MRR from ≈ 0.01 to ≈ 0.08 (no LLM). It stays low
+  because the metric is **mathematically capped at 0.5** for two-file questions
+  (earliest both can appear is ranks 1–2). A **held-out** set confirms no
+  overfit (Dense Strict MRR 0.54 ≥ tuned 0.45). Full diagnosis:
+  [`docs/decisions.md`](docs/decisions.md) (Decisions 13–14, Stages 0–3).
 
 ## Architecture
 

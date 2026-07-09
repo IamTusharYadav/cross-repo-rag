@@ -207,12 +207,12 @@
     "question": "How should AsyncQdrantClient be initialized in a FastAPI lifespan?",
     "category": "cross-repo",
     "expected_files": [
-      "fastapi/fastapi/applications.py",
+      "fastapi/docs/en/docs/advanced/events.md",
       "qdrant-client/qdrant_client/async_qdrant_client.py"
     ],
     "optional_files": [
+      "fastapi/fastapi/applications.py",
       "qdrant-client/qdrant_client/qdrant_client.py",
-      "fastapi/docs/en/docs/advanced/events.md",
       "qdrant-client/qdrant_client/connection.py"
     ]
   },
@@ -289,10 +289,11 @@
     "question": "How can a FastAPI endpoint stream a large batch upload into Qdrant?",
     "category": "cross-repo",
     "expected_files": [
-      "fastapi/fastapi/routing.py",
+      "fastapi/docs/en/docs/tutorial/request-files.md",
       "qdrant-client/qdrant_client/uploader/uploader.py"
     ],
     "optional_files": [
+      "fastapi/fastapi/routing.py",
       "fastapi/fastapi/background.py",
       "qdrant-client/qdrant_client/parallel_processor.py"
     ]
@@ -328,12 +329,12 @@
     "question": "How can a shared async Qdrant client be provided via FastAPI dependencies?",
     "category": "cross-repo",
     "expected_files": [
-      "fastapi/fastapi/dependencies/utils.py",
+      "fastapi/docs/en/docs/tutorial/dependencies/index.md",
       "qdrant-client/qdrant_client/async_qdrant_client.py"
     ],
     "optional_files": [
-      "qdrant-client/qdrant_client/qdrant_client.py",
-      "fastapi/docs/en/docs/tutorial/dependencies/index.md"
+      "fastapi/fastapi/dependencies/utils.py",
+      "qdrant-client/qdrant_client/qdrant_client.py"
     ]
   }
 ]

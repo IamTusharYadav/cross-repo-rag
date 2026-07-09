@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     # it is not shipped. See docs/decisions.md (Benchmark E).
     RERANKER_STRATEGY: str = "none"
 
+    # Repositories present in the collection. The ALL_REPOS expansion strategy
+    # queries each of these so cross-repo questions are guaranteed a per-repo slot
+    # (the REPOSITORY strategy only re-queries repos already in the primary pool
+    # and bails when fewer than two are, structurally missing the second repo).
+    INDEXED_REPOS: List[str] = Field(
+        default_factory=lambda: ["fastapi", "qdrant-client"]
+    )
+
     # CORS: origins allowed to call the API from a browser (Streamlit / any UI
     # served on a different host). Comma-separated in the env, e.g.
     # CORS_ORIGINS="http://localhost:8501,https://demo.example.com".

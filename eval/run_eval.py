@@ -18,6 +18,7 @@ from src.retriever.models import (
     RetrievalResult,
 )
 from src.retriever.encoder import EmbeddingService, CrossEncoderService
+from src.retriever.query_decomposer import QueryDecomposer
 from src.retriever.pipeline import RetrieverPipeline
 from src.core.config import settings
 from src.core.log_config import setup_logging
@@ -27,13 +28,19 @@ logger = logging.getLogger(__name__)
 
 
 class RetrievalEvaluator:
-    def __init__(self, dataset_path: str = "eval/dataset_v4.json"):
+    def __init__(
+        self, dataset_path: str = "eval/dataset_v4.json", with_decompose: bool = False
+    ):
         self.dataset_path = dataset_path
+        self.with_decompose = with_decompose
         try:
             with log_duration("eval_initialization"):
                 self.vdb_manager = VectorStoreManager()
                 self.embedder = EmbeddingService()
                 self.cross_encoder = CrossEncoderService()
+                # Only needed for the opt-in decomposition column; construction is
+                # cheap (just API clients) and degrades if keys are absent.
+                self.decomposer = QueryDecomposer() if with_decompose else None
 
                 with open(dataset_path, "r", encoding="utf-8") as f:
                     self.dataset = json.load(f)
@@ -223,6 +230,7 @@ class RetrievalEvaluator:
             vdb_manager=self.vdb_manager,
             embedder=self.embedder,
             cross_encoder=self.cross_encoder,
+            query_decomposer=self.decomposer,
             config=config,
         )
 
@@ -298,13 +306,18 @@ class RetrievalEvaluator:
             expansion_strategy=ExpansionStrategy.REPOSITORY,
             reranker_strategy=RerankerStrategy.NONE,
         )
+        allrepos_cfg = RetrievalConfig(
+            search_strategy=SearchStrategy.HYBRID,
+            expansion_strategy=ExpansionStrategy.ALL_REPOS,
+            reranker_strategy=RerankerStrategy.NONE,
+        )
         cross_cfg = RetrievalConfig(
             search_strategy=SearchStrategy.HYBRID,
             expansion_strategy=ExpansionStrategy.REPOSITORY,
             reranker_strategy=RerankerStrategy.CROSS_ENCODER,
         )
 
-        # High-level pipeline processing timing checks remain perfectly intact!
+        # High-level pipeline processing timing checks remain perfectly intact
         with log_duration("eval_pipeline_batch", mode="dense_baseline"):
             df_dense = await self.evaluate_pipeline(
                 mode="dense_baseline", config=dense_cfg
@@ -320,10 +333,39 @@ class RetrievalEvaluator:
                 mode="hybrid_expansion", config=expansion_cfg
             )
 
+        with log_duration("eval_pipeline_batch", mode="hybrid_all_repos"):
+            df_allrepos = await self.evaluate_pipeline(
+                mode="hybrid_all_repos", config=allrepos_cfg
+            )
+
         with log_duration("eval_pipeline_batch", mode="expansion_cross_encoder"):
             df_cross = await self.evaluate_pipeline(
                 mode="expansion_cross_encoder", config=cross_cfg
             )
+
+        # Ordered columns. Default freeze keeps exactly these five; the opt-in
+        # decomposition column appends last so report.md's shape is unchanged
+        # unless --with-decompose is passed.
+        column_dfs = {
+            "Dense Baseline": df_dense,
+            "Hybrid (Dense + BM25 + RRF)": df_hybrid,
+            "Hybrid + Repo Expansion": df_expansion,
+            "Hybrid + All-Repos Expansion": df_allrepos,
+            "Hybrid + Repo Expansion + Cross-Encoder": df_cross,
+        }
+
+        if self.with_decompose:
+            decompose_cfg = RetrievalConfig(
+                search_strategy=SearchStrategy.DENSE,
+                expansion_strategy=ExpansionStrategy.DECOMPOSE,
+                reranker_strategy=RerankerStrategy.NONE,
+            )
+            with log_duration("eval_pipeline_batch", mode="dense_decompose"):
+                column_dfs[
+                    "Dense + Query Decomposition"
+                ] = await self.evaluate_pipeline(
+                    mode="dense_decompose", config=decompose_cfg
+                )
 
         metric_labels = [
             "Strict MRR",
@@ -364,24 +406,15 @@ class RetrievalEvaluator:
                 np.percentile(df["latency_ms"], 95),
             ]
 
-        summary = {
-            "Metric Layer": metric_labels,
-            "Dense Baseline": pull_metrics(df_dense),
-            "Hybrid (Dense + BM25 + RRF)": pull_metrics(df_hybrid),
-            "Hybrid + Repo Expansion": pull_metrics(df_expansion),
-            "Hybrid + Repo Expansion + Cross-Encoder": pull_metrics(df_cross),
-        }
+        summary = {"Metric Layer": metric_labels}
+        for name, df in column_dfs.items():
+            summary[name] = pull_metrics(df)
 
         df_summary = pd.DataFrame(summary)
 
         # Strict-MRR split by question category (fastapi / qdrant / cross-repo).
         # The cross-repo row is the project's differentiating headline number.
-        configs = {
-            "Dense Baseline": df_dense,
-            "Hybrid (Dense + BM25 + RRF)": df_hybrid,
-            "Hybrid + Repo Expansion": df_expansion,
-            "Hybrid + Repo Expansion + Cross-Encoder": df_cross,
-        }
+        configs = column_dfs
         category_order = ["fastapi", "qdrant", "cross-repo"]
 
         def category_table(metric: str) -> pd.DataFrame:
@@ -455,5 +488,15 @@ if __name__ == "__main__":
         help="Eval dataset JSON (default: eval/dataset_v4.json). "
         "Use eval/dataset_v4_holdout.json for the held-out check.",
     )
+    parser.add_argument(
+        "--with-decompose",
+        action="store_true",
+        help="Add the 'Dense + Query Decomposition' column (LLM sub-queries per "
+        "repo). Off by default so the canonical freeze needs no LLM/API keys.",
+    )
     args = parser.parse_args()
-    asyncio.run(RetrievalEvaluator(dataset_path=args.dataset).run())
+    asyncio.run(
+        RetrievalEvaluator(
+            dataset_path=args.dataset, with_decompose=args.with_decompose
+        ).run()
+    )

@@ -1,14 +1,22 @@
 import logging
-from typing import List, Set
+from itertools import zip_longest
+from typing import List, Optional, Set
+from src.core.config import settings
 from src.retriever.models import RetrievalConfig, ExpansionStrategy, RetrievedDocument
 from src.retriever.search_engine import CodebaseSearchEngine
+from src.retriever.query_decomposer import QueryDecomposer
 
 logger = logging.getLogger(__name__)
 
 
 class RepositoryExpander:
-    def __init__(self, search_engine: CodebaseSearchEngine):
+    def __init__(
+        self,
+        search_engine: CodebaseSearchEngine,
+        decomposer: Optional[QueryDecomposer] = None,
+    ):
         self.search_engine = search_engine
+        self.decomposer = decomposer
 
     def execute_expansion(
         self,
@@ -19,16 +27,27 @@ class RepositoryExpander:
         if config.expansion_strategy == ExpansionStrategy.NONE:
             return primary_candidates
 
-        detected_repos: Set[str] = {
-            doc.repo for doc in primary_candidates if doc.repo != "unknown"
-        }
-        if len(detected_repos) < 2:
-            return primary_candidates
+        if config.expansion_strategy == ExpansionStrategy.DECOMPOSE:
+            return self._decompose_expansion(query_text, primary_candidates, config)
+
+        if config.expansion_strategy == ExpansionStrategy.ALL_REPOS:
+            # Query EVERY indexed repo, always — so a cross-repo question gets a
+            # guaranteed per-repo slot even when the primary pass is dominated by
+            # one repo. (REPOSITORY only re-queries repos already present and bails
+            # when fewer than two are, which structurally misses the second repo.)
+            target_repos: List[str] = list(settings.INDEXED_REPOS)
+        else:  # ExpansionStrategy.REPOSITORY
+            detected_repos: Set[str] = {
+                doc.repo for doc in primary_candidates if doc.repo != "unknown"
+            }
+            if len(detected_repos) < 2:
+                return primary_candidates
+            target_repos = list(detected_repos)
 
         expanded_pool = list(primary_candidates)
         seen_ids = {doc.id for doc in expanded_pool}
 
-        for repo in detected_repos:
+        for repo in target_repos:
             try:
                 repo_docs = self.search_engine.search_by_repo(query_text, repo, config)
                 for doc in repo_docs:
@@ -44,4 +63,65 @@ class RepositoryExpander:
                 )
                 continue
 
+        if config.expansion_strategy == ExpansionStrategy.ALL_REPOS:
+            # Merge the sub-query results by fusion score so each repo's strongest
+            # candidates interleave by relevance. A repo the query doesn't match
+            # scores low and won't crowd out single-repo results; a genuinely
+            # cross-repo query surfaces both repos near the top. Without this the
+            # appended per-repo docs would sit at the bottom under a no-op reranker.
+            expanded_pool.sort(key=lambda d: d.dense_score or 0.0, reverse=True)
+
         return expanded_pool
+
+    def _decompose_expansion(
+        self,
+        query_text: str,
+        primary_candidates: List[RetrievedDocument],
+        config: RetrievalConfig,
+    ) -> List[RetrievedDocument]:
+        """LLM splits the query into one focused sub-query per relevant repo; each
+        is retrieved repo-scoped, then interleaved round-robin so BOTH repos'
+        strongest hits sit near the top (the reranker is a no-op in this config,
+        so this order IS the final ranking). Dense scores aren't calibrated across
+        repos/sub-queries, so we interleave by within-repo rank, not by score.
+        """
+        subqueries = {}
+        if self.decomposer is not None:
+            try:
+                subqueries = self.decomposer.decompose(query_text)
+            except Exception:
+                logger.exception("Query decomposition raised; using raw query.")
+
+        # Fallback: no decomposer or the LLM failed -> raw query, every repo.
+        if not subqueries:
+            subqueries = {repo: query_text for repo in settings.INDEXED_REPOS}
+
+        per_repo_lists: List[List[RetrievedDocument]] = []
+        for repo, subq in subqueries.items():
+            try:
+                per_repo_lists.append(
+                    self.search_engine.search_by_repo(subq, repo, config)
+                )
+            except Exception:
+                logger.exception(
+                    f"Decomposed sub-query failed for repo '{repo}'; skipping it."
+                )
+
+        merged: List[RetrievedDocument] = []
+        seen: Set[str] = set()
+
+        def add(doc: RetrievedDocument) -> None:
+            if doc is not None and doc.id not in seen:
+                seen.add(doc.id)
+                merged.append(doc)
+
+        # Round-robin by rank: repoA#1, repoB#1, repoA#2, repoB#2, ...
+        for tier in zip_longest(*per_repo_lists):
+            for doc in tier:
+                add(doc)
+
+        # Keep the raw global pass as backup coverage below the focused hits.
+        for doc in primary_candidates:
+            add(doc)
+
+        return merged

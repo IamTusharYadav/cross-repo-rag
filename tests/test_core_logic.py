@@ -1,7 +1,13 @@
 """logic tests: redaction, eval metric math, reranker ordering, prompt budget."""
 
 from src.utils.redactor import redact_python_text, redact_markdown_text
-from src.retriever.models import RetrievalConfig, RerankerStrategy, RetrievedDocument
+from src.retriever.models import (
+    RetrievalConfig,
+    RerankerStrategy,
+    ExpansionStrategy,
+    RetrievedDocument,
+)
+from src.retriever.repository_expander import RepositoryExpander
 from src.retriever.reranker import CodebaseReranker
 from src.generation.prompt_builder import PromptBuilder
 from src.chunkers.chunk_python import PythonASTChunker
@@ -192,6 +198,79 @@ def test_breadcrumb_embeds_repo_relative_file_path():
     header = chunker._build_breadcrumb("applications", "FastAPI", "__init__", "method")
     assert "File: fastapi/fastapi/applications.py" in header
     assert "Class: FastAPI" in header
+
+
+# Repository expansion (Stage 0: ALL_REPOS queries every indexed repo)
+def _rdoc(doc_id, repo, score):
+    return RetrievedDocument(
+        id=doc_id,
+        repo=repo,
+        file_path=f"{repo}/f.py",
+        chunk_id=doc_id,
+        chunk_text="x",
+        dense_score=score,
+    )
+
+
+class _StubSearchEngine:
+    def __init__(self, by_repo):
+        self._by_repo = by_repo
+
+    def search_by_repo(self, query, repo, config):
+        return self._by_repo.get(repo, [])
+
+
+def test_all_repos_expansion_reaches_second_repo_from_single_repo_primary():
+    # Primary pass is ALL fastapi — the cross-repo failure mode.
+    primary = [_rdoc("f1", "fastapi", 0.03)]
+    stub = _StubSearchEngine(
+        {
+            "fastapi": [_rdoc("f1", "fastapi", 0.03)],
+            "qdrant-client": [_rdoc("q1", "qdrant-client", 0.02)],
+        }
+    )
+    expander = RepositoryExpander(stub)
+
+    # Old REPOSITORY strategy bails (only 1 repo in primary) -> misses qdrant.
+    repo_cfg = RetrievalConfig(expansion_strategy=ExpansionStrategy.REPOSITORY)
+    repos_seen = {d.repo for d in expander.execute_expansion("q", primary, repo_cfg)}
+    assert "qdrant-client" not in repos_seen
+
+    # ALL_REPOS queries every indexed repo -> second repo present, pool sorted.
+    all_cfg = RetrievalConfig(expansion_strategy=ExpansionStrategy.ALL_REPOS)
+    out = expander.execute_expansion("q", primary, all_cfg)
+    assert "qdrant-client" in {d.repo for d in out}
+    scores = [d.dense_score for d in out]
+    assert scores == sorted(scores, reverse=True)
+
+
+class _StubDecomposer:
+    def __init__(self, mapping):
+        self._mapping = mapping
+
+    def decompose(self, query):
+        return dict(self._mapping)
+
+
+def test_decompose_expansion_interleaves_and_dedupes():
+    # Per-repo focused hits interleave round-robin (so BOTH repos sit near the
+    # top for completeness); the raw primary pool follows as backup, deduped.
+    stub = _StubSearchEngine(
+        {
+            "fastapi": [_rdoc("f1", "fastapi", 0.9), _rdoc("f2", "fastapi", 0.8)],
+            "qdrant-client": [_rdoc("q1", "qdrant-client", 0.5)],
+        }
+    )
+    expander = RepositoryExpander(
+        stub, _StubDecomposer({"fastapi": "fa", "qdrant-client": "qd"})
+    )
+    cfg = RetrievalConfig(expansion_strategy=ExpansionStrategy.DECOMPOSE)
+    primary = [_rdoc("f1", "fastapi", 0.03), _rdoc("p1", "qdrant-client", 0.02)]
+
+    out = expander.execute_expansion("raw", primary, cfg)
+
+    # round-robin f1,q1,f2 then primary tail p1 (f1 already seen -> deduped).
+    assert [d.id for d in out] == ["f1", "q1", "f2", "p1"]
 
 
 # Prompt token budget

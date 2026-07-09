@@ -58,12 +58,15 @@ async def lifespan(app: FastAPI):
             embedder_service = EmbeddingService()
 
             reranker_strategy = RerankerStrategy(settings.RERANKER_STRATEGY)
-            # Dense-only is the production config: the ablation (eval/report.md)
-            # shows it beats BM25 fusion and repo-expansion on this corpus, and
-            # it's the fastest. Reranker stays env-driven (default: none).
+            # Hybrid + Repo Expansion is the production config: the ablation
+            # (eval/report.md) shows it ties Dense on overall MRR but wins the
+            # cross-repo capability this project is about — Repository Recall 0.98
+            # vs 0.92, cross-repo Complete MRR 0.083 vs 0.014 (6x), and deeper
+            # Recall@10 — for ~150 ms extra. Dense is a one-line revert (DENSE /
+            # NONE). Reranker stays env-driven (default: none).
             production_config = RetrievalConfig(
-                search_strategy=SearchStrategy.DENSE,
-                expansion_strategy=ExpansionStrategy.NONE,
+                search_strategy=SearchStrategy.HYBRID,
+                expansion_strategy=ExpansionStrategy.REPOSITORY,
                 reranker_strategy=reranker_strategy,
             )
 
@@ -288,10 +291,13 @@ async def get_system_telemetry():
         else []
     )
     reranker_active = cross_encoder_service is not None
+    config = retrieval_pipeline.config if retrieval_pipeline else None
     return {
         "active_environments": ["FastAPI", "Qdrant Python SDK"],
         "dense_model": settings.DENSE_EMBEDDING_MODEL,
         "sparse_model": settings.SPARSE_EMBEDDING_MODEL,
+        "search_strategy": config.search_strategy.value if config else None,
+        "expansion_strategy": config.expansion_strategy.value if config else None,
         "reranker_strategy": settings.RERANKER_STRATEGY,
         "reranker_model": settings.RERANKER_MODEL if reranker_active else None,
         "llm_cascade": cascade,
