@@ -1,0 +1,14 @@
+[theme]
+base = "light"
+primaryColor = "#3B6EA5"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F5F7"
+textColor = "#1F2430"
+
+[server]
+# ponytail: Windows reserves 8407-8706 for Hyper-V/WSL, which covers Streamlit's
+# default 8501. Docker overrides this with an explicit --server.port.
+port = 8765
+
+[browser]
+gatherUsageStats = false
