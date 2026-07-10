@@ -194,5 +194,4 @@ Public code only, no personal data. Secret/PII redaction is regex-based (secrets
 plus email/IP in Markdown). Streaming, GPU inference, and auth are intentionally out
 of scope for a portfolio demo — see [`docs/decisions.md`](docs/decisions.md) for the
 reasoning behind every such call.
-```
 
