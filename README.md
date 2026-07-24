@@ -12,7 +12,6 @@ pulling evidence from **both** repos in one response.
 [![API](https://img.shields.io/badge/API-api.tusharyadav.dev%2Fdocs-blue?style=flat-square)](https://api.tusharyadav.dev/docs)
 [![CI](https://github.com/IamTusharYadav/cross-repo-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/IamTusharYadav/cross-repo-rag/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10-3776ab?style=flat-square&logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-27%20passing-2ea44f?style=flat-square)
 
 > ### 🔗 Try it live
 > **Demo:** [https://crossrepo.tusharyadav.dev](https://crossrepo.tusharyadav.dev) &nbsp;·&nbsp; **API docs:** [https://api.tusharyadav.dev/docs](https://api.tusharyadav.dev/docs)
