@@ -163,6 +163,13 @@ class IntegratedRAGPayload(BaseModel):
     prompt_tokens: int
 
 
+# Answers already paid for, shared by all visitors. The index never changes while the
+# API runs, so an answer stays valid until the next deploy.
+# ponytail: in memory for one process, move to SQLite if the API ever runs several.
+answer_cache: dict[str, IntegratedRAGPayload] = {}
+MAX_CACHED_ANSWERS = 500
+
+
 # API Routes
 @app.get("/health", status_code=status.HTTP_200_OK)
 async def service_health_check():
@@ -199,14 +206,20 @@ async def process_codebase_query(request: Request, payload: QueryRequest):
             detail="Retriever or generator is not initialized (service is starting up or degraded).",
         )
 
+    question = payload.query.strip()
+    if question in answer_cache:
+        logger.info("Answered from cache")
+        return answer_cache[question]
+
     start_total_perf = time.perf_counter()
-    logger.info(f"Query received: '{payload.query}'")
+    # Never log the question itself: visitors may paste private code or details.
+    logger.info("Query received (%d characters)", len(question))
 
     try:
         # Retrieve candidate chunks (list of RetrievedDocument).
-        with log_duration("api_query_retrieval_stage", query=payload.query):
+        with log_duration("api_query_retrieval_stage"):
             retrieval_trace: RetrievalResult = await asyncio.to_thread(
-                retrieval_pipeline.retrieve, payload.query
+                retrieval_pipeline.retrieve, question
             )
         retrieved_docs = retrieval_trace.retrieved_documents
         logger.info(f"Retrieved {len(retrieved_docs)} chunks.")
@@ -217,19 +230,18 @@ async def process_codebase_query(request: Request, payload: QueryRequest):
         ):
             gen_result: GenerationResult = await asyncio.to_thread(
                 generator_service.generate,
-                query=payload.query,
+                query=question,
                 documents=retrieved_docs,
             )
 
         total_delta = (time.perf_counter() - start_total_perf) * 1000
         logger.info(f"Query processing completed in {total_delta:.2f}ms.")
 
-        # Per-query audit record (no answer/source text: latency + provenance only).
+        # Per-query audit record (no question, answer or source text).
         logger.info(
             "query_audit %s",
             json.dumps(
                 {
-                    "query": payload.query,
                     "citations": sorted({d.file_path for d in gen_result.used_documents}),
                     "latency_ms": {
                         "total": round(total_delta, 2),
@@ -244,8 +256,8 @@ async def process_codebase_query(request: Request, payload: QueryRequest):
         )
 
         # Build the response.
-        return IntegratedRAGPayload(
-            query=payload.query,
+        result = IntegratedRAGPayload(
+            query=question,
             answer=gen_result.answer,
             supporting_symbols=gen_result.supporting_symbols,
             limitations=gen_result.limitations,
@@ -255,13 +267,17 @@ async def process_codebase_query(request: Request, payload: QueryRequest):
             model_name=gen_result.model_name,
             prompt_tokens=gen_result.prompt_tokens,
         )
+        if len(answer_cache) >= MAX_CACHED_ANSWERS:
+            answer_cache.pop(next(iter(answer_cache)))
+        answer_cache[question] = result
+        return result
 
     except BaseRAGException:
         # Domain errors (e.g. LLMProviderError) carry their own HTTP mapping;
         # let the registered exception handlers translate them.
         raise
     except Exception:
-        logger.exception(f"Query processing failed for query: '{payload.query}'")
+        logger.exception("Query processing failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal error occurred while processing the query.",
@@ -290,14 +306,14 @@ async def retrieve_context(request: Request, payload: QueryRequest):
         )
 
     try:
-        with log_duration("api_retrieve_stage", query=payload.query):
+        with log_duration("api_retrieve_stage"):
             retrieval_trace: RetrievalResult = await asyncio.to_thread(
                 retrieval_pipeline.retrieve, payload.query
             )
     except BaseRAGException:
         raise
     except Exception:
-        logger.exception(f"Retrieval failed for query: '{payload.query}'")
+        logger.exception("Retrieval failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal error occurred while retrieving context.",

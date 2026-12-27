@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="172" height="28" viewBox="0 0 172 28">
-  <path d="M8 6 2 14l6 8" fill="none" stroke="#00796B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="m18 6 6 8-6 8" fill="none" stroke="#C41E45" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="36" y="19.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#1B1F27">Cross-Repo RAG</text>
-</svg>
