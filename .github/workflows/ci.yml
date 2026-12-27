@@ -16,3 +16,4 @@ jobs:
       - run: pip install -r requirements.txt
       - run: ruff check .
       - run: pytest -q
+      - run: node --test web/text.test.mjs

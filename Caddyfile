@@ -1,9 +1,14 @@
-# Automatic HTTPS via Let's Encrypt (Caddy provisions + renews certs itself).
-# crossrepo. = the Streamlit demo dashboard; api. = the FastAPI service + /docs.
-crossrepo.tusharyadav.dev {
-	reverse_proxy dashboard:8501
+# Serves the static site in web/. HTTPS and hostnames are handled by the proxy in front of it.
+{
+	admin off
+	auto_https off
 }
 
-api.tusharyadav.dev {
-	reverse_proxy api:8000
+:8501 {
+	root * /srv
+	encode
+	# Browsers check for a newer copy each time, so a deploy never mixes old and new files.
+	header Cache-Control no-cache
+	header X-Content-Type-Options nosniff
+	file_server
 }

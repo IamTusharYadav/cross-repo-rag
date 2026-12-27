@@ -80,7 +80,7 @@ class Settings(BaseSettings):
         default_factory=lambda: ["fastapi", "qdrant-client"]
     )
 
-    # CORS: origins allowed to call the API from a browser (Streamlit / any UI
+    # CORS: origins allowed to call the API from a browser (the website / any UI
     # served on a different host). Comma-separated in the env, e.g.
     # CORS_ORIGINS="http://localhost:8501,https://demo.example.com".
     CORS_ORIGINS: List[str] = Field(default_factory=lambda: ["*"])

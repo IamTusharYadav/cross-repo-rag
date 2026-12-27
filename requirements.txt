@@ -23,10 +23,6 @@ numpy==2.2.6
 pandas==2.3.3
 tabulate==0.10.0
 
-# Dashboard
-streamlit==1.59.0
-requests==2.34.2
-
 # Dev / test
 pytest==9.1.1
 ruff==0.15.20

@@ -102,11 +102,11 @@ flowchart LR
 | **Retrieval** | `src/retriever/` | Hybrid dense+BM25 (RRF), repo-scoped expansion; reranker & decomposition are pluggable strategies |
 | **Generation** | `src/generation/`, `src/core/llm.py` | Two-model Bedrock cascade (Gemma 4 31B → gpt-oss-120b) with a daily spending cap, JSON-schema output, token-budgeted prompt |
 | **API** | `src/main.py` | FastAPI — `/query`, `/retrieve`, `/health`, `/metrics` |
-| **Dashboard** | `app.py` | Streamlit — ask a question, search the code, accuracy results |
+| **Website** | `web/` | Plain HTML, CSS and JavaScript, no build step: ask a question, search the code, accuracy results |
 | **Config** | `src/core/config.py` | `pydantic-settings`; everything env-overridable |
 
 **Stack:** FastAPI · Qdrant Cloud · `sentence-transformers` (`st-codesearch-distilroberta-base`, 768-d) ·
-FastEmbed BM25 · Amazon Bedrock · Streamlit · Docker Compose · Caddy.
+FastEmbed BM25 · Amazon Bedrock · Docker Compose · Caddy.
 
 ---
 
@@ -119,7 +119,7 @@ FastEmbed BM25 · Amazon Bedrock · Streamlit · Docker Compose · Caddy.
   general-purpose `bge-base-en-v1.5` by **+19% MRR** *and* runs faster (it's distilled).
 - **A benchmark you can trust.** Exact file-level matching, chunk→file dedupe, a
   Strict *and* Complete MRR split by category, a **held-out set** to check overfitting,
-  and 27 logic tests over the metric math, dedupe, reranker order, and prompt budget.
+  and logic tests over the metric math, dedupe, reranker order, and prompt budget.
 - **Grounded, structured output.** The model must answer only from retrieved context
   and returns `{ answer, supporting_symbols, limitations }`; a second
   Bedrock model takes over if the first fails, and calls stop at a daily budget.
@@ -135,7 +135,7 @@ cp .env.example .env                                  # add your keys (below)
 
 python -m src.ingest                                  # one-time: chunk + embed both repos → Qdrant
 uvicorn src.main:app --reload                         # API  → http://localhost:8000
-streamlit run app.py                                  # dashboard → http://localhost:8501
+python -m http.server 8501 -d web                     # website → http://localhost:8501
 ```
 
 `.env` keys: `QDRANT_URL`, `QDRANT_API_KEY`, `BEDROCK_API_KEY`.
@@ -152,18 +152,19 @@ curl -s https://api.tusharyadav.dev/query -H 'content-type: application/json' \
 
 ```bash
 python -m eval.run_eval        # writes eval/report.md + per-question traces
-pytest -q                      # 27 logic tests
+pytest -q                      # Python tests
+node --test web/text.test.mjs  # website tests
 ```
 
 ---
 
 ## Docker
 
-Qdrant is cloud-hosted, so only the app and dashboard run from this file:
+Qdrant is cloud-hosted, so only the API and the website run from this file:
 
 ```bash
 docker network create edge     # once; the reverse proxy joins this network
-docker compose up --build      # api :8000 · dashboard :8501
+docker compose up --build      # api :8000 · website :8501
 ```
 
 The embedding models are baked into the image at build time (no cold download on
@@ -172,7 +173,7 @@ first query). See [`Dockerfile`](Dockerfile) and [`docker-compose.yml`](docker-c
 ## Deployment
 
 The live demo runs on a **Hetzner CX** instance (2 vCPU / 4 GB, Nuremberg) via
-Docker Compose. **Caddy** reverse-proxies the dashboard and API and provisions
+Docker Compose. **Caddy** reverse-proxies the website and API and provisions
 **automatic Let's Encrypt TLS** — no certbot, auto-renewing. Qdrant stays on Qdrant
 Cloud (Frankfurt); the LLM cascade is API-hosted, so the box only runs a distilled
 embedder + BM25 (~1.5 GB RAM). A Hetzner firewall restricts inbound to 22/80/443.
