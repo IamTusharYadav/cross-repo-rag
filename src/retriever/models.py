@@ -18,6 +18,9 @@ class ExpansionStrategy(str, Enum):
     # ALL_REPOS could not: the raw query misses the non-dominant repo's golden
     # entirely (oracle diagnosis), a focused sub-query recovers it.
     DECOMPOSE = "decompose"
+    # Searches every repo, then follows shared GraphQL operations from each hit to
+    # the code on the other side. For a dashboard and the backend it calls.
+    LINKED = "linked"
 
 
 class RerankerStrategy(str, Enum):

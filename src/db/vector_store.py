@@ -131,9 +131,9 @@ class VectorStoreManager:
 
     def _ensure_payload_indexes(self):
         """
-        Creates keyword indexes on repo_name and file_path if not already present.
+        Creates keyword indexes on the fields used in filters if not already present.
         """
-        for field in ("repo_name", "file_path"):
+        for field in ("repo_name", "file_path", "operations", "name"):
             try:
                 self.client.create_payload_index(
                     collection_name=self.collection_name,

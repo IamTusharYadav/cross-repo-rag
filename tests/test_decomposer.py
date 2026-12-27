@@ -10,6 +10,7 @@ from src.retriever.query_decomposer import QueryDecomposer
 @pytest.fixture
 def decomposer(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "BUDGET_DB_PATH", tmp_path / "budget.db")
+    monkeypatch.setattr(settings, "INDEXED_REPOS", ["fastapi", "qdrant-client"])
     return QueryDecomposer()
 
 

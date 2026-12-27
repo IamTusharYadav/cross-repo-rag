@@ -1,4 +1,4 @@
-from typing import List, Any
+from typing import Any, List, Optional, Set
 from qdrant_client.http import models as qmodels
 from src.db.vector_store import VectorStoreManager
 from src.retriever.models import RetrievalConfig, SearchStrategy, RetrievedDocument
@@ -64,10 +64,33 @@ class CodebaseSearchEngine:
         )
         return [self.parse_point(pt) for pt in results.points]
 
+    def operations_in(self, repo_name: str) -> Set[str]:
+        """Every GraphQL operation that code in this repo sends or handles."""
+        facet = self.vdb.client.facet(
+            collection_name=self.collection_name,
+            key="operations",
+            facet_filter=qmodels.Filter(
+                must=[
+                    qmodels.FieldCondition(
+                        key="repo_name", match=qmodels.MatchValue(value=repo_name)
+                    )
+                ]
+            ),
+            limit=2000,
+        )
+        return {hit.value for hit in facet.hits}
+
     def search_by_repo(
-        self, query_text: str, repo_name: str, config: RetrievalConfig
+        self,
+        query_text: str,
+        repo_name: str,
+        config: RetrievalConfig,
+        operations: Optional[List[str]] = None,
+        names: Optional[List[str]] = None,
+        limit: Optional[int] = None,
     ) -> List[RetrievedDocument]:
-        """Scoped search wrapper preventing external components from writing Qdrant filters."""
+        """Search within one repo, optionally only code tied to these operations or with these names."""
+        limit = limit or config.expansion_depth_per_repo
         prefetch_tasks = []
         strategy = config.search_strategy
 
@@ -78,6 +101,13 @@ class CodebaseSearchEngine:
                 )
             ]
         )
+        for key, allowed in (("operations", operations), ("name", names)):
+            if allowed is not None:
+                repo_filter.must.append(
+                    qmodels.FieldCondition(
+                        key=key, match=qmodels.MatchAny(any=allowed)
+                    )
+                )
 
         # The filter must be applied inside each Prefetch so both candidate
         # pathways are repo-scoped BEFORE fusion. Passing it only at the top
@@ -91,7 +121,7 @@ class CodebaseSearchEngine:
                     query=dense_vec,
                     using="dense",
                     filter=repo_filter,
-                    limit=config.expansion_depth_per_repo,
+                    limit=limit,
                 )
             )
 
@@ -102,7 +132,7 @@ class CodebaseSearchEngine:
                     query=sparse_vec,
                     using="sparse",
                     filter=repo_filter,
-                    limit=config.expansion_depth_per_repo,
+                    limit=limit,
                 )
             )
 
@@ -111,7 +141,7 @@ class CodebaseSearchEngine:
             prefetch=prefetch_tasks,
             query=qmodels.FusionQuery(fusion=qmodels.Fusion.RRF),
             query_filter=repo_filter,
-            limit=config.expansion_depth_per_repo,
+            limit=limit,
             with_payload=True,
         )
         return [self.parse_point(pt) for pt in results.points]

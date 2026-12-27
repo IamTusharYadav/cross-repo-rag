@@ -1,8 +1,9 @@
 // Turns API data into safe HTML. Pure functions, tested in text.test.mjs.
 
 export const REPOS = {
-  fastapi: { name: "FastAPI", url: "https://github.com/fastapi/fastapi" },
-  "qdrant-client": { name: "Qdrant", url: "https://github.com/qdrant/qdrant-client" },
+  // Links point at the indexed commit, so the lines always match.
+  "saleor-dashboard": { name: "Dashboard", url: "https://github.com/saleor/saleor-dashboard/blob/8c99bf172c21abf86785fa2b9e5829d0deef21ba" },
+  saleor: { name: "Backend", url: "https://github.com/saleor/saleor/blob/30e96205b5ec2045a8f298aea62f831a296eecfe" },
 };
 
 export const esc = (text) =>
@@ -20,9 +21,7 @@ export function describe(doc) {
     name: name || path.split("/").pop(),
     path,
     lines: doc.start_line == null ? "" : doc.start_line === doc.end_line ? `line ${doc.start_line}` : `lines ${doc.start_line}–${doc.end_line}`,
-    // HEAD without a line number: the indexed commit was not recorded, so an exact
-    // line could point at the wrong code.
-    url: `${REPOS[doc.repo].url}/blob/HEAD/${path}`,
+    url: `${REPOS[doc.repo].url}/${path}${doc.start_line == null ? "" : `#L${doc.start_line}-L${doc.end_line}`}`,
     // Chunks open with an embedding header and a dashed rule.
     code: (doc.chunk_text ?? "").split(/^-{40}\s*\n/m).pop().replace(/^\n+|\n+$/g, ""),
   };
@@ -30,16 +29,18 @@ export function describe(doc) {
 
 /**
  * Splits what the model read into what the answer relies on, and the rest: one piece
- * per cited file, preferring a piece the answer mentions by name. If the answer cites
+ * per cited file, the one with most of the names the answer mentions. If the answer cites
  * nothing, the best match from each project.
  */
 export function splitSources(answer, docs) {
   const best = new Map();
+  // Names in backticks, without paths: `notify_customer`, `send_update()`.
+  const mentioned = [...answer.matchAll(/`([\w.]+)(?:\([^`]*\))?`/g)].map((m) => m[1].split(".").pop());
   for (const doc of docs) {
     const { path, name } = describe(doc);
     if (!answer.includes(path)) continue;
-    const named = answer.includes(name.split(".").pop());
-    if (!best.has(path) || (named && !best.get(path).named)) best.set(path, { doc, named });
+    const score = mentioned.filter((word) => doc.chunk_text.includes(word)).length + (answer.includes(name.split(".").pop()) ? 0.5 : 0);
+    if (!best.has(path) || score > best.get(path).score) best.set(path, { doc, score });
   }
   let used = [...best]
     .sort(([a], [b]) => answer.indexOf(a) - answer.indexOf(b))
@@ -53,11 +54,14 @@ export function splitSources(answer, docs) {
 const TOKENS =
   /("""[\s\S]*?(?:"""|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#[^\n]*)|\b(async|await|def|class|return|yield|from|import|with|as|if|elif|else|for|in|try|except|finally|raise|not|and|or|is|None|True|False|pass|lambda|assert)\b|(@[\w.]+)/g;
 
-/** Light Python highlighting. Everything is escaped, matched or not. */
-export function highlight(code) {
+const TS_TOKENS =
+  /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|\b(async|await|function|return|import|export|from|const|let|if|else|for|of|in|new|try|catch|throw|type|interface|enum|as|null|undefined|true|false)\b|(@[\w./-]+)/g;
+
+/** Light highlighting for Python and TypeScript. Everything is escaped, matched or not. */
+export function highlight(code, language = "python") {
   let html = "";
   let end = 0;
-  for (const m of code.matchAll(TOKENS)) {
+  for (const m of code.matchAll(/^(ts|tsx|typescript|js|javascript|graphql)$/.test(language) ? TS_TOKENS : TOKENS)) {
     const kind = m[1] ? "s" : m[2] ? "c" : m[3] ? "k" : "d";
     html += `${esc(code.slice(end, m.index))}<span class="${kind}">${esc(m[0])}</span>`;
     end = m.index + m[0].length;
@@ -78,8 +82,8 @@ function inline(text, sources) {
       const index = sources.findIndex((d) => d.file_path === code || describe(d).path === code);
       if (index < 0) return `<code>${esc(code)}</code>`;
       const parts = code.split("/");
-      // "index.md" says nothing without its folder.
-      const label = parts.slice(/^(index\.md|__init__\.py)$/.test(parts.at(-1)) ? -2 : -1).join("/");
+      // "index.tsx" says nothing without its folder.
+      const label = parts.slice(/^(index\.(md|tsx?)|__init__\.py)$/.test(parts.at(-1)) ? -2 : -1).join("/");
       return `<a class="cite ${sources[index].repo}" href="#source-${index}" title="${esc(code)}">${esc(label)}</a>`;
     })
     .join("");
@@ -98,16 +102,16 @@ export function renderMarkdown(markdown, sources) {
     list = null;
   };
   const closeFence = () => {
-    out.push(`<pre tabindex="0"><code>${highlight(fence.join("\n"))}</code></pre>`);
+    out.push(`<pre tabindex="0"><code>${highlight(fence.lines.join("\n"), fence.language)}</code></pre>`);
     fence = null;
   };
   for (const line of markdown.trim().split("\n")) {
     if (/^\s*```/.test(line)) {
       if (fence) closeFence();
-      else { flush(); fence = []; }
+      else { flush(); fence = { language: line.trim().slice(3).toLowerCase(), lines: [] }; }
       continue;
     }
-    if (fence) { fence.push(line); continue; }
+    if (fence) { fence.lines.push(line); continue; }
     const item = line.match(/^\s*(?:([-*])|\d+\.)\s+(.*)/);
     const heading = line.match(/^#{1,6}\s+(.*)/);
     if (item) {

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cross-Repo RAG: ask how FastAPI and Qdrant work together</title>
-<meta name="description" content="Ask how FastAPI and the Qdrant Python client work together. Answers are written from both codebases, with the code they rely on beside them.">
+<title>Cross-Repo RAG: ask what happens behind a click in Saleor</title>
+<meta name="description" content="Ask what happens when staff click something in Saleor, an open-source online shop. Answers follow the action from the dashboard to the backend, with the code beside them.">
 <meta name="theme-color" content="#006B60">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
@@ -24,93 +24,123 @@
     </span>
   </nav>
 
-  <h1 id="title" tabindex="-1"><span class="sr">Ask how </span><span class="fastapi">FastAPI</span><span class="sr"> and </span><span class="qdrant-client">Qdrant</span><span class="sr"> work together</span></h1>
-  <p class="lead">Ask how they work together. The answer is written from both codebases, with the code it relies on beside it.</p>
+  <h1 id="title" tabindex="-1"><span class="sr">Ask how Saleor's </span><span class="saleor-dashboard">Dashboard</span><span class="sr"> and </span><span class="saleor">Backend</span><span class="sr"> work together</span></h1>
+  <p class="lead">Saleor is an open-source online shop. Ask what happens when its staff click something, and get the answer from the code on both sides.</p>
 
   <form id="ask" role="search">
-    <label class="sr" for="question">Your question about FastAPI and Qdrant</label>
-    <input id="question" name="q" maxlength="1000" autocomplete="off" enterkeyhint="go" required placeholder="How do I add points in a background task?">
+    <label class="sr" for="question">Your question about Saleor</label>
+    <input id="question" name="q" maxlength="1000" autocomplete="off" enterkeyhint="go" required placeholder="What happens when staff refund an order?">
     <button type="submit" name="mode" value="answer">Ask</button>
     <button type="submit" name="mode" value="code" class="quiet">Find code only</button>
   </form>
 
   <ul class="examples" aria-label="Example questions">
-    <li><a href="?q=How+do+I+open+and+close+an+AsyncQdrantClient+in+a+FastAPI+lifespan%3F">How do I open and close an AsyncQdrantClient in a FastAPI lifespan?</a></li>
-    <li><a href="?q=How+do+I+test+a+FastAPI+endpoint+that+uses+Qdrant+without+a+running+server%3F">How do I test a FastAPI endpoint that uses Qdrant without a running server?</a></li>
-    <li><a href="?q=How+do+I+turn+a+Qdrant+error+into+a+proper+FastAPI+error+response%3F">How do I turn a Qdrant error into a proper FastAPI error response?</a></li>
+    <li><a href="?q=If+I+delete+a+product+that+is+still+in+a+draft+order%2C+what+happens+to+that+order%3F">If I delete a product that is still in a draft order, what happens to that order?</a></li>
+    <li><a href="?q=Is+the+customer+emailed+when+staff+change+the+tracking+number%3F">Is the customer emailed when staff change the tracking number?</a></li>
+    <li><a href="?q=Why+can%27t+I+publish+a+product+in+a+sales+channel+when+it+has+no+category%3F">Why can't I publish a product in a sales channel when it has no category?</a></li>
   </ul>
 
-  <!-- Real code: fastapi docs_src/events/tutorial003 and qdrant_client/async_qdrant_client.py -->
+  <!-- Real code: the dashboard's src/orders/mutations.ts and the backend's order_refund.py -->
   <div class="excerpts" aria-hidden="true">
-<pre class="fastapi"><code><i>from contextlib import asynccontextmanager</i
+<pre class="saleor-dashboard"><code><i>export const orderReturnCreateMutation = gql`</i
+><i>  mutation FulfillmentReturnProducts($id: ID!, $input: OrderReturnProductsInput!) {</i
+><i>    orderFulfillmentReturnProducts(input: $input, order: $id) {</i
+><i>      errors {</i
+><i>        ...OrderError</i
+><i>      }</i
+><i>      order {</i
+><i>        ...OrderDetails</i
+><i>      }</i
+><i>      replaceOrder {</i
+><i>        id</i
+><i>      }</i
+><i>    }</i
+><i>  }</i
+><i>`;</i
 ><i> </i
-><i>from fastapi import FastAPI</i
+><i>export const orderRefundMutation = gql`</i
+><i>  mutation OrderRefund($id: ID!, $amount: PositiveDecimal!) {</i
+><i class="hit" id="hit-from">    orderRefund(id: $id, amount: $amount) {</i
+><i>      errors {</i
+><i>        ...OrderError</i
+><i>      }</i
+><i>      order {</i
+><i>        ...OrderDetails</i
+><i>      }</i
+><i>    }</i
+><i>  }</i
+><i>`;</i
 ><i> </i
-><i> </i
-><i>def fake_answer_to_everything_ml_model(x: float):</i
-><i>    return x * 42</i
-><i> </i
-><i> </i
-><i>ml_models = {}</i
-><i> </i
-><i> </i
-><i>@asynccontextmanager</i
-><i>async def lifespan(app: FastAPI):</i
-><i>    # Load the ML model</i
-><i>    ml_models["answer_to_everything"] = fake_answer_to_everything_ml_model</i
-><i>    yield</i
-><i class="hit" id="hit-from">    # Clean up the ML models and release the resources</i
-><i>    ml_models.clear()</i
-><i> </i
-><i> </i
-><i>app = FastAPI(lifespan=lifespan)</i
-><i> </i
-><i> </i
-><i>@app.get("/predict")</i
-><i>async def predict(x: float):</i
-><i>    result = ml_models["answer_to_everything"](x)</i
-><i>    return {"result": result}</i
+><i>export const orderFulfillmentRefundProductsMutation = gql`</i
+><i>  mutation OrderFulfillmentRefundProducts($input: OrderRefundProductsInput!, $order: ID!) {</i
+><i>    orderFulfillmentRefundProducts(input: $input, order: $order) {</i
+><i>      errors {</i
+><i>        ...OrderError</i
+><i>      }</i
+><i>      fulfillment {</i
+><i>        ...Fulfillment</i
+><i>      }</i
+><i>      order {</i
+><i>        ...OrderDetails</i
+><i>      }</i
+><i>    }</i
+><i>  }</i
 ></code></pre>
-<pre class="qdrant-client"><code><i>                auth_token_provider=auth_token_provider,</i
-><i>                check_compatibility=check_compatibility,</i
-><i>                pool_size=pool_size,</i
-><i>                headers=headers,</i
-><i>                **kwargs,</i
-><i>            )</i
-><i>        if isinstance(self._client, AsyncQdrantLocal) and cloud_inference:</i
-><i>            raise ValueError(</i
-><i>                "Cloud inference is not supported for local Qdrant, consider using FastEmbed or switch to Qdrant Cloud"</i
-><i>            )</i
-><i>        self.cloud_inference = cloud_inference</i
-><i>        self.local_inference_batch_size = local_inference_batch_size</i
-><i>        self._inference_inspector = Inspector()</i
-><i>        super().__init__(</i
-><i>            parser=self._inference_inspector.parser,</i
-><i>            is_local_mode=isinstance(self._client, AsyncQdrantLocal),</i
+<pre class="saleor"><code><i>            }</i
+><i>        )</i
+><i>    return payment</i
+><i> </i
+><i> </i
+><i>def clean_order_refund(order: models.Order) -&gt; models.Order:</i
+><i>    if order_has_gift_card_lines(order):</i
+><i>        raise ValidationError(</i
+><i>            {</i
+><i>                &quot;id&quot;: ValidationError(</i
+><i>                    &quot;Cannot refund order with gift card lines.&quot;,</i
+><i>                    code=OrderErrorCode.CANNOT_REFUND.value,</i
+><i>                )</i
+><i>            }</i
+><i>        )</i
+><i>    return order</i
+><i> </i
+><i> </i
+><i class="hit" id="hit-to">class OrderRefund(BaseMutation):</i
+><i>    order = graphene.Field(Order, description=&quot;A refunded order.&quot;)</i
+><i> </i
+><i>    class Arguments:</i
+><i>        id = graphene.ID(required=True, description=&quot;ID of the order to refund.&quot;)</i
+><i>        amount = PositiveDecimal(</i
+><i>            required=True, description=&quot;Amount of money to refund.&quot;</i
 ><i>        )</i
 ><i> </i
-><i class="hit" id="hit-to">    async def close(self, grpc_grace: float | None = None, **kwargs: Any) -&gt; None:</i
-><i>        """Closes the connection to Qdrant</i
+><i>    class Meta:</i
+><i>        description = &quot;Refund an order.&quot;</i
+><i>        doc_category = DOC_CATEGORY_ORDERS</i
+><i>        permissions = (OrderPermissions.MANAGE_ORDERS,)</i
+><i>        error_type_class = OrderError</i
+><i>        error_type_field = &quot;order_errors&quot;</i
 ><i> </i
-><i>        Args:</i
-><i>            grpc_grace: Grace period for gRPC connection close. Default: None</i
-><i>        """</i
-><i>        if hasattr(self, "_client"):</i
-><i>            await self._client.close(grpc_grace=grpc_grace, **kwargs)</i
+><i>    @classmethod</i
+><i>    def perform_mutation(  # type: ignore[override]</i
+><i>        cls, _root, info: ResolveInfo, /, *, amount, id: str</i
+><i>    ):</i
+><i>        if amount &lt;= 0:</i
+><i>            raise ValidationError(</i
+><i>                {</i
+><i>                    &quot;amount&quot;: ValidationError(</i
+><i>                        &quot;Amount should be a positive number.&quot;,</i
+><i>                        code=OrderErrorCode.ZERO_QUANTITY.value,</i
+><i>                    )</i
+><i>                }</i
+><i>            )</i
 ><i> </i
-><i>    @property</i
-><i>    def grpc_collections(self) -&gt; grpc.CollectionsStub:</i
-><i>        """gRPC client for collections methods</i
-><i> </i
-><i>        Returns:</i
-><i>            An instance of raw gRPC client, generated from Protobuf</i
-><i>        """</i
-><i>        if isinstance(self._client, AsyncQdrantRemote):</i
-><i>            return self._client.grpc_collections</i
-><i>        raise NotImplementedError(f"gRPC client is not supported for {type(self._client)}")</i
-><i> </i
-><i>    @property</i
-><i>    def grpc_points(self) -&gt; grpc.PointsStub:</i
+><i>        order = cls.get_node_or_error(info, id, only_type=Order)</i
+><i>        cls.check_channel_permissions(info, [order.channel_id])</i
+><i>        order = clean_order_refund(order)</i
+><i>        app = get_app_promise(info.context).get()</i
+><i>        manager = get_plugin_manager_promise(info.context).get()</i
+><i>        payment = order.get_last_payment()</i
+><i>        payment = clean_payment(payment)</i
 ></code></pre>
     <svg><path id="hero-thread" pathLength="1"/></svg>
   </div>
@@ -123,31 +153,23 @@
     <section id="how">
       <h2>How an answer is made</h2>
       <ol>
-        <li><h3>Search both</h3><p>Your question is matched against the code and docs of both projects: by meaning, and by exact words such as function names.</p></li>
-        <li><h3>Look again in each</h3><p>When both projects turn up, each one is searched again on its own, so neither crowds out the other.</p></li>
-        <li><h3>Write from the code</h3><p>An AI model gets only the code that was found. It names the files it used and says what they didn't show.</p></li>
+        <li><h3>Find the action</h3><p>An AI model reads your question and picks the action it is about, such as refunding an order, from the ones the dashboard and the backend share.</p></li>
+        <li><h3>Follow it across</h3><p>The dashboard code that sends the action is paired with the backend code that handles it. A search of both projects fills in the rest.</p></li>
+        <li><h3>Write from the code</h3><p>A second AI step gets only the code that was found. It names the files it used and says what they didn't show.</p></li>
       </ol>
-      <p class="limits">It works from a saved copy of each project, not today's version, and it can miss a file that matters. Check an answer against its code before you ship it.</p>
+      <p class="limits">It covers orders, products, stock and payments, from a copy of Saleor saved on 22 December 2026. It can miss a file that matters, so check an answer against its code before you rely on it.</p>
     </section>
 
     <section id="accuracy">
-      <h2>How often the search finds the right files</h2>
-      <p class="figure"><b data-metric="Strict Recall@10" data-setup="2">72%</b><span>of the files a question needs are in the first 10 results, averaged over 30 test questions</span></p>
-      <dl>
-        <div><dt>Finds the right projects</dt><dd data-metric="Repository Recall" data-setup="2">98%</dd></div>
-        <div><dt>19 of 20 searches finish within</dt><dd data-metric="P95 Latency (ms)" data-setup="2">0.2 s</dd></div>
-        <div><dt>Ranks both projects' files near the top, where 0.50 is the best possible</dt><dd data-metric="cross-repo" data-setup="2">0.08</dd></div>
-      </dl>
-      <p class="weak">That last score is the weak spot. For questions that need one exact file from each project, it usually ranks one of them well and rarely both.</p>
-      <h3>What each kind of search found</h3>
+      <h2>How often it finds all the code a question needs</h2>
+      <p class="figure"><b data-score="linked">7/10</b><span>test questions got every piece of code they need, from both projects</span></p>
+      <h3>The same 10 questions, two ways of searching</h3>
       <ul class="bars">
-        <li style="--v:.65"><span>By meaning only</span><b data-metric="Strict Recall@10" data-setup="0">65%</b></li>
-        <li style="--v:.72"><span>By meaning and exact words</span><b data-metric="Strict Recall@10" data-setup="1">72%</b></li>
-        <li style="--v:.72" class="live"><span>With a second look (this site)</span><b data-metric="Strict Recall@10" data-setup="2">72%</b></li>
-        <li style="--v:.67"><span>Always searching both projects</span><b data-metric="Strict Recall@10" data-setup="3">67%</b></li>
-        <li style="--v:.70"><span>With an AI re-ranker</span><b data-metric="Strict Recall@10" data-setup="4">70%</b></li>
+        <li style="--v:0"><span>Ordinary code search</span><b data-score="repository">0/10</b></li>
+        <li style="--v:.7" class="live"><span>Following the action across (this site)</span><b data-score="linked">7/10</b></li>
       </ul>
-      <p class="note">With 30 questions, a few points of difference mean little. <a href="https://github.com/IamTusharYadav/cross-repo-rag/blob/main/eval/report.md" target="_blank" rel="noopener">Full report</a> and <a href="https://github.com/IamTusharYadav/cross-repo-rag/blob/main/docs/decisions.md" target="_blank" rel="noopener">why each choice was made</a>.</p>
+      <p class="weak">The other three got only part of the code, so those answers can leave things out. Ten questions is a small test, and it checks the code that was found, not the wording of the answer.</p>
+      <p class="note"><a href="https://github.com/IamTusharYadav/cross-repo-rag/blob/main/eval/saleor_report.md" target="_blank" rel="noopener">Every question and result</a>, and <a href="https://github.com/IamTusharYadav/cross-repo-rag/blob/main/docs/decisions.md" target="_blank" rel="noopener">why each choice was made</a>.</p>
     </section>
   </div>
 </main>

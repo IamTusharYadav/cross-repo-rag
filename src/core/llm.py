@@ -42,6 +42,7 @@ class LLMCascade:
         messages: List[Dict[str, str]],
         response_format: Dict[str, Any],
         parse: Callable[[Dict[str, Any]], T],
+        effort: str = "medium",
     ) -> Tuple[T, str]:
         """Returns (parsed answer, "Bedrock/model").
 
@@ -77,7 +78,7 @@ class LLMCascade:
                     model=model,
                     messages=messages,
                     temperature=0.0,
-                    reasoning_effort="medium",
+                    reasoning_effort=effort,
                     max_completion_tokens=settings.LLM_MAX_OUTPUT_TOKENS,
                     response_format=response_format,
                 )

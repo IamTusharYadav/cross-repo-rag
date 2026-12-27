@@ -5,6 +5,7 @@ from src.retriever.models import RetrievalConfig, RetrievalResult, RetrievalStag
 from src.retriever.encoder import EmbeddingService, CrossEncoderService
 from src.retriever.search_engine import CodebaseSearchEngine
 from src.retriever.repository_expander import RepositoryExpander
+from src.retriever.operation_picker import OperationPicker
 from src.retriever.query_decomposer import QueryDecomposer
 from src.retriever.reranker import CodebaseReranker
 
@@ -16,11 +17,14 @@ class RetrieverPipeline:
         embedder: EmbeddingService,
         cross_encoder: Optional[CrossEncoderService] = None,
         query_decomposer: Optional[QueryDecomposer] = None,
+        operation_picker: Optional[OperationPicker] = None,
         config: Optional[RetrievalConfig] = None,
     ):
         self.config = config or RetrievalConfig()
         self.search_engine = CodebaseSearchEngine(vdb_manager, embedder)
-        self.expander = RepositoryExpander(self.search_engine, query_decomposer)
+        self.expander = RepositoryExpander(
+            self.search_engine, query_decomposer, operation_picker
+        )
         self.reranker = CodebaseReranker(cross_encoder)
 
     def retrieve(self, query: str) -> RetrievalResult:
