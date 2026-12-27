@@ -6,7 +6,10 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# CPU-only torch. The default Linux wheel pulls in ~3 GB of CUDA libraries that a
+# server without a GPU never uses, and that filled its disk during a deploy.
+RUN pip install -r requirements.txt torch==2.12.1+cpu \
+    --extra-index-url https://download.pytorch.org/whl/cpu
 
 # Bake the embedding models into the image so the first query is not a cold
 # download. Dense model = the production code-specific embedder (see config.py /
