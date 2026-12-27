@@ -106,19 +106,23 @@ class PythonASTChunker:
         if node.decorator_list:
             deco_start = node.decorator_list[0].lineno - 1
 
-        class_line_idx = node.lineno - 1
-        header_lines = lines[deco_start : class_line_idx + 1]
+        # Fields and settings up to the first method, which gets its own chunk.
+        # ponytail: fields written after a method are left out; collect them if a repo does that.
+        end = node.end_lineno
+        for child in node.body:
+            if self._has_methods(child):
+                first = child.decorator_list[0] if child.decorator_list else child
+                end = max(node.lineno, first.lineno - 1)
+                break
+        return "\n".join(lines[deco_start:end]).rstrip()
 
-        docstring = ast.get_docstring(node)
-        if docstring and node.body:
-            first_child = node.body[0]
-            if isinstance(first_child, ast.Expr) and isinstance(
-                first_child.value, (ast.Constant, ast.Str)
-            ):
-                doc_end = getattr(first_child, "end_lineno", class_line_idx + 1)
-                header_lines += lines[class_line_idx + 1 : doc_end]
-
-        return "\n".join(header_lines)
+    @staticmethod
+    def _has_methods(node: ast.AST) -> bool:
+        functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+        return isinstance(node, functions) or (
+            isinstance(node, ast.ClassDef)
+            and any(isinstance(child, functions) for child in ast.walk(node))
+        )
 
     def _get_function_signature(self, source_code: str, node: ast.AST) -> str:
         lines = source_code.splitlines()
@@ -772,11 +776,15 @@ class PythonASTChunker:
                     }
                 )
 
-            # Recursive DFS for nested classes and methods
+            # Recursive DFS for methods and nested classes the class chunk doesn't hold
+            seen_method = False
             for sub_node in class_node.body:
                 if isinstance(sub_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    seen_method = True
                     process_function(sub_node, parent_class_name=class_name)
-                elif isinstance(sub_node, ast.ClassDef):
+                elif isinstance(sub_node, ast.ClassDef) and (
+                    seen_method := seen_method or self._has_methods(sub_node)
+                ):
                     process_class(sub_node, parent_class_name=class_name)
 
         def process_constant(node: ast.AST):

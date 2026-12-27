@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 import logging
 from pathlib import Path
@@ -7,6 +8,8 @@ from src.db.state_manager import IngestionStateManager
 from src.db.vector_store import VectorStoreManager
 from src.chunkers.chunk_markdown import MarkdownHierarchyChunker
 from src.chunkers.chunk_python import PythonASTChunker
+from src.chunkers.chunk_typescript import TypeScriptChunker
+from src.chunkers.operations import backend_operations, dashboard_operations
 from src.utils.redactor import redact_python_text, redact_markdown_text
 
 from src.core.config import settings
@@ -15,7 +18,7 @@ from src.core.timing import log_duration
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_EXTENSIONS = {".py", ".md"}
+SUPPORTED_EXTENSIONS = {".py", ".md", ".ts", ".tsx"}
 
 # Directories skipped entirely during the walk: tests, generated build output,
 # and agent/meta cruft that isn't real library source or docs.
@@ -32,7 +35,14 @@ IGNORED_DIRS = {
     ".agents",
     "site",
     "node_modules",
+    "__tests__",
+    "fixtures",
+    "migrations",
+    "gateways",  # third-party payment plugins
 }
+
+# Test, demo and generated TypeScript that sits beside the real code.
+IGNORED_SUFFIXES = (".test.ts", ".test.tsx", ".stories.tsx", ".generated.ts", ".d.ts")
 
 # Specific low-value files that otherwise flood the index. release-notes.md alone
 # was ~1000 chunks of pure changelog; the rest are marketing / LLM-test fixtures.
@@ -43,6 +53,7 @@ IGNORED_FILENAMES = {
     "newsletter.md",
     "history-design-future.md",
     "_llm-test.md",
+    "fixtures.ts",
 }
 
 
@@ -69,6 +80,8 @@ class RepositoryIngestionPipeline:
             self.vdb_manager = VectorStoreManager()
             self.md_chunker = MarkdownHierarchyChunker()
             self.py_chunker = PythonASTChunker()
+            self.ts_chunker = TypeScriptChunker()
+            self.handlers: dict[str, list[str]] = {}
         logger.info("Incremental repository ingestion engine initialized successfully.")
 
     # Public entry point
@@ -106,6 +119,7 @@ class RepositoryIngestionPipeline:
             for repo in repos:
                 repo_path = os.path.join(self.DATA_DIR, repo)
                 logger.info(f"Scanning target repository: {repo}")
+                self.link_operations(repo)
 
                 for root, dirs, files in os.walk(repo_path):
                     # Prune ignored dirs in-place so os.walk never descends into them
@@ -114,7 +128,7 @@ class RepositoryIngestionPipeline:
                         # Skip unsupported file types early; avoids confusing "0 chunks" log noise
                         if Path(file).suffix not in SUPPORTED_EXTENSIONS:
                             continue
-                        if file in IGNORED_FILENAMES:
+                        if file in IGNORED_FILENAMES or file.endswith(IGNORED_SUFFIXES):
                             logger.debug(f"Skipping ignored file: {file}")
                             continue
 
@@ -144,6 +158,12 @@ class RepositoryIngestionPipeline:
 
         self._reconcile_deleted_files()
 
+    def link_operations(self, repo: str) -> None:
+        """Reads the GraphQL operations a repo sends or handles, so its chunks can name them."""
+        root = Path(self.repo_root) / repo
+        self.ts_chunker.operations = dashboard_operations(root)
+        self.handlers = backend_operations(root)
+
     # File-level processing
 
     def _process_file(self, file_path: str, rel_path: str, repo: str) -> bool:
@@ -166,6 +186,8 @@ class RepositoryIngestionPipeline:
                     raw_chunks = self.py_chunker.chunk_file(
                         file_path, state_manager=None
                     )
+                elif suffix in {".ts", ".tsx"}:
+                    raw_chunks = self.ts_chunker.chunk_file(file_path)
         except Exception as parse_error:
             logger.error(
                 f"Critical structural parsing failure on: {rel_path}. Error: {parse_error}",
@@ -238,7 +260,7 @@ class RepositoryIngestionPipeline:
                 raw_text = chunk["text"]
                 cleaned_text = (
                     redact_python_text(raw_text)
-                    if suffix == ".py"
+                    if suffix in {".py", ".ts", ".tsx"}
                     else redact_markdown_text(raw_text)
                 )
 
@@ -248,6 +270,8 @@ class RepositoryIngestionPipeline:
                         "file_path": rel_path,
                         "file_type": suffix,
                         "redacted": (cleaned_text != raw_text),
+                        "operations": meta.get("operations")
+                        or self.handlers.get(re.split(r"::|\.", meta.get("name") or "")[0], []),
                         # Retain the chunker's original token count (pre-redaction)
                         "source_token_count": meta.get("token_count"),
                     }
@@ -283,7 +307,11 @@ class RepositoryIngestionPipeline:
             chunk_index = meta.get("chunk_index")
 
             if symbol_path is not None and chunk_index is not None:
-                semantic_chunk_id = f"{repo_name}::{symbol_path}::chunk{chunk_index}"
+                # symbol_path only holds the file's name, so same-named files need the full path.
+                semantic_chunk_id = (
+                    f"{repo_name}::{meta['file_path']}::{symbol_path}"
+                    f"::{meta.get('chunk_start_line')}::chunk{chunk_index}"
+                )
             else:
                 semantic_chunk_id = meta.get("chunk_id") or (
                     f"{meta['file_path']}_"
