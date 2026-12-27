@@ -90,7 +90,7 @@ flowchart LR
         Q[question] --> HS[hybrid search<br/>dense + BM25 + RRF]
         HS --> EX[repo-scoped<br/>expansion]
         EX --> CTX[token-budgeted<br/>context]
-        CTX --> LLM[Groq → Cerebras<br/>cascade · JSON]
+        CTX --> LLM[Amazon Bedrock<br/>2-model cascade · JSON]
         LLM --> ANS[answer + sources<br/>+ limitations]
     end
     VDB --> HS
@@ -100,13 +100,13 @@ flowchart LR
 |:--|:--|:--|
 | **Ingestion** | `src/ingest.py`, `src/chunkers/`, `src/db/` | Incremental: SHA-256 ledger, deterministic UUID5 IDs, drift pruning, deleted-file reconciliation |
 | **Retrieval** | `src/retriever/` | Hybrid dense+BM25 (RRF), repo-scoped expansion; reranker & decomposition are pluggable strategies |
-| **Generation** | `src/generation/` | Groq→Cerebras cascade, strict JSON output, token-budgeted prompt |
+| **Generation** | `src/generation/`, `src/core/llm.py` | Two-model Bedrock cascade (Gemma 4 31B → gpt-oss-120b) with a daily spending cap, JSON-schema output, token-budgeted prompt |
 | **API** | `src/main.py` | FastAPI — `/query`, `/retrieve`, `/health`, `/metrics` |
-| **Dashboard** | `app.py` | Streamlit — live query, retrieval inspector, benchmark viewer |
+| **Dashboard** | `app.py` | Streamlit — ask a question, search the code, accuracy results |
 | **Config** | `src/core/config.py` | `pydantic-settings`; everything env-overridable |
 
 **Stack:** FastAPI · Qdrant Cloud · `sentence-transformers` (`st-codesearch-distilroberta-base`, 768-d) ·
-FastEmbed BM25 · Groq / Cerebras · Streamlit · Docker Compose · Caddy.
+FastEmbed BM25 · Amazon Bedrock · Streamlit · Docker Compose · Caddy.
 
 ---
 
@@ -121,8 +121,8 @@ FastEmbed BM25 · Groq / Cerebras · Streamlit · Docker Compose · Caddy.
   Strict *and* Complete MRR split by category, a **held-out set** to check overfitting,
   and 27 logic tests over the metric math, dedupe, reranker order, and prompt budget.
 - **Grounded, structured output.** The model must answer only from retrieved context
-  and returns `{ answer, supporting_symbols, limitations }`; a Groq→Cerebras cascade
-  gives fallback without a single-provider dependency.
+  and returns `{ answer, supporting_symbols, limitations }`; a second
+  Bedrock model takes over if the first fails, and calls stop at a daily budget.
 
 ---
 
@@ -138,7 +138,7 @@ uvicorn src.main:app --reload                         # API  → http://localhos
 streamlit run app.py                                  # dashboard → http://localhost:8501
 ```
 
-`.env` keys: `QDRANT_URL`, `QDRANT_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY`.
+`.env` keys: `QDRANT_URL`, `QDRANT_API_KEY`, `BEDROCK_API_KEY`.
 Leave `QDRANT_URL` unset to use a local on-disk Qdrant.
 
 **Query it:**
@@ -184,6 +184,8 @@ embedder + BM25 (~1.5 GB RAM). A Hetzner firewall restricts inbound to 22/80/443
 |:--|:--|:--|
 | `RERANKER_STRATEGY` | `none` | `none` / `ast` / `cross_encoder` / `ast_cross_encoder` — cross-encoder off by default (it lost the ablation) |
 | `DENSE_EMBEDDING_MODEL` | `st-codesearch-distilroberta-base` | Swap the dense model by env; `bge-base-en-v1.5` is the documented revert |
+| `LLM_DAILY_BUDGET_USD` | `0.50` | LLM calls stop for the day (UTC) at this amount |
+| `BEDROCK_REGION` | `eu-central-1` | AWS region for the Bedrock models |
 | `CORS_ORIGINS` | `["*"]` | JSON list of browser origins allowed to call the API |
 | `LOG_LEVEL` | `INFO` | Root log level |
 

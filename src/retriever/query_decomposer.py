@@ -1,11 +1,9 @@
-import json
 import logging
-from typing import Dict
-
-from groq import Groq
-from cerebras.cloud.sdk import Cerebras
+from typing import Any, Dict
 
 from src.core.config import settings
+from src.core.exceptions import BaseRAGException
+from src.core.llm import LLMCascade
 
 logger = logging.getLogger(__name__)
 
@@ -27,23 +25,13 @@ _REPO_HINTS = {
 class QueryDecomposer:
     """Rewrites a cross-repo question into focused, repo-scoped search sub-queries.
 
-    Reuses the Groq -> Cerebras cascade pattern from LLMGenerator (same clients,
-    OpenAI-compatible JSON mode). Degrades to an empty dict on any failure or
-    missing keys, so the caller falls back to the raw query — retrieval never
+    Degrades to an empty dict on any LLM failure, missing keys or a spent budget,
+    so the caller falls back to the raw query — retrieval never
     hard-fails on the LLM hop.
     """
 
     def __init__(self):
-        groq_key = settings.GROQ_API_KEY
-        cerebras_key = settings.CEREBRAS_API_KEY
-        self.groq_client = Groq(api_key=groq_key) if groq_key else None
-        self.cerebras_client = Cerebras(api_key=cerebras_key) if cerebras_key else None
-        # ponytail: same cascade shape as LLMGenerator; not abstracted for 2 callers.
-        self.cascade = [
-            ("Groq", self.groq_client, "qwen/qwen3-32b"),
-            ("Cerebras", self.cerebras_client, "gpt-oss-120b"),
-            ("Cerebras", self.cerebras_client, "gemma-4-31b"),
-        ]
+        self.llm = LLMCascade()
 
     def _system_prompt(self) -> str:
         repo_lines = "\n".join(
@@ -80,37 +68,24 @@ class QueryDecomposer:
             {"role": "user", "content": query},
         ]
 
-        for provider_name, client, model_id in self.cascade:
-            if not client:
-                continue
-            try:
-                response = client.chat.completions.create(
-                    model=model_id,
-                    messages=messages,
-                    temperature=0.0,
-                    response_format={"type": "json_object"},
-                )
-                raw = json.loads(response.choices[0].message.content)
-                # Keep only known repos with a non-empty string query.
-                subqueries = {
-                    repo: q.strip()
-                    for repo, q in raw.items()
-                    if repo in settings.INDEXED_REPOS
-                    and isinstance(q, str)
-                    and q.strip()
-                }
-                if subqueries:
-                    logger.info(
-                        f"Decomposed via {provider_name}/{model_id}: "
-                        f"{list(subqueries.keys())}"
-                    )
-                    return subqueries
-            except Exception as e:
-                logger.warning(
-                    f"Decompose failed on {provider_name}/{model_id}, "
-                    f"trying next: {e}"
-                )
-                continue
+        try:
+            subqueries, model_name = self.llm.complete(
+                messages, {"type": "json_object"}, self._parse
+            )
+        except BaseRAGException as e:
+            logger.warning(f"Query decomposition unavailable, using raw query: {e}")
+            return {}
+        logger.info(f"Decomposed via {model_name}: {list(subqueries)}")
+        return subqueries
 
-        logger.warning("Query decomposition unavailable; falling back to raw query.")
-        return {}
+    @staticmethod
+    def _parse(raw: Dict[str, Any]) -> Dict[str, str]:
+        """Keeps only known repos with a non-empty string query."""
+        subqueries = {
+            repo: q.strip()
+            for repo, q in raw.items()
+            if repo in settings.INDEXED_REPOS and isinstance(q, str) and q.strip()
+        }
+        if not subqueries:
+            raise ValueError("no usable sub-queries in the response")
+        return subqueries

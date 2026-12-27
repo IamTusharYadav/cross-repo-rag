@@ -145,7 +145,9 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)
 # Input / Output Data Contract Layouts
 class QueryRequest(BaseModel):
     query: str = Field(
-        ..., description="The cross-library developer prompt or technical question."
+        ...,
+        max_length=1000,
+        description="The cross-library developer prompt or technical question.",
     )
 
 
@@ -315,7 +317,7 @@ async def get_system_telemetry():
     """Exposes the actual runtime configuration (models, cascade) of this instance."""
     logger.debug("System metadata parameters requested.")
     cascade = (
-        [f"{provider}/{model_id}" for provider, _, model_id in generator_service.cascade]
+        [f"Bedrock/{model}" for model, *_ in settings.LLM_CASCADE]
         if generator_service
         else []
     )

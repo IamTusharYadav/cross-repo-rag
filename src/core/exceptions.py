@@ -73,6 +73,16 @@ class LLMProviderError(BaseRAGException):
         )
 
 
+class BudgetExceededError(BaseRAGException):
+    """Raised when only paid models are left and today's budget is spent."""
+
+    def __init__(self):
+        super().__init__(
+            message="The daily AI budget is used up. It resets at midnight UTC.",
+            error_code="RAG_BUDGET_REACHED",
+        )
+
+
 class RepositoryNotFoundError(BaseRAGException):
     """Raised when a context query targets a code workspace that hasn't completed ingestion."""
 

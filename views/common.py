@@ -5,6 +5,7 @@ run anywhere the API is reachable.
 """
 
 import os
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -15,18 +16,19 @@ API_URL = os.getenv("BACKEND_API_URL", "http://localhost:8000")
 EVAL_REPORT_PATH = Path("eval/report.md")
 
 PRODUCTION_CONFIG = "Hybrid + Repo Expansion"
-BASELINE_CONFIG = "Dense Baseline"
 
-# Chart colors (validated: contrast >= 3:1 on white, CVD-safe pair). The gray is
-# deliberately low-chroma - it de-emphasizes non-production configs while the
-# axis labels carry identity.
-ACCENT = "#3B6EA5"
-NEUTRAL = "#717D8C"
-
-STATUS = {
-    "healthy": ("#2E7D46", "Online"),
-    "degraded": ("#B7791F", "Degraded"),
-    "offline": ("#B3382C", "Offline"),
+# repo name in the index -> how visitors see it. Colors are set in config.toml.
+REPOS = {
+    "fastapi": {
+        "name": "FastAPI",
+        "color": "green",
+        "url": "https://github.com/fastapi/fastapi",
+    },
+    "qdrant-client": {
+        "name": "Qdrant client",
+        "color": "red",
+        "url": "https://github.com/qdrant/qdrant-client",
+    },
 }
 
 
@@ -38,23 +40,20 @@ def api_post(path: str, payload: dict, timeout: int = 30) -> dict:
     try:
         response = requests.post(f"{API_URL}{path}", json=payload, timeout=timeout)
     except requests.RequestException:
-        raise APIError(
-            f"The API at `{API_URL}` is not reachable. If you are running "
-            "locally, start it with `uvicorn src.main:app` and try again."
-        )
+        raise APIError("The service isn't responding. Try again in a minute.")
+    # Domain errors (budget reached, all LLMs down) carry a user-ready message.
+    try:
+        message = response.json()["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        message = None
+    if message:
+        raise APIError(message)
     if response.status_code == 429:
-        raise APIError("Rate limit reached. Wait a moment and try again.")
+        raise APIError("That's a lot of questions at once. Wait a minute and try again.")
     if response.status_code == 503:
-        raise APIError(
-            "The API is still starting up (models loading) or degraded. "
-            "Try again shortly."
-        )
+        raise APIError("The service is still starting up. Try again in a minute.")
     if response.status_code != 200:
-        try:
-            detail = response.json().get("detail", response.text)
-        except ValueError:
-            detail = response.text
-        raise APIError(f"The API returned an error ({response.status_code}): {detail}")
+        raise APIError("Something went wrong on our side. Try again in a minute.")
     return response.json()
 
 
@@ -113,19 +112,48 @@ def load_report_tables() -> list[pd.DataFrame] | None:
     return frames
 
 
-def render_sidebar_status() -> None:
-    """Live API status + active retrieval strategy, pinned under the nav."""
-    color, label = STATUS[get_health()]
-    st.sidebar.divider()
-    st.sidebar.markdown(
-        f'<span style="color:{color};">&#9679;</span> **API {label}**',
-        unsafe_allow_html=True,
-    )
-    config = get_runtime_config()
-    if config:
-        st.sidebar.caption(
-            f"{config['search_strategy']} search · "
-            f"{config['expansion_strategy']} expansion · "
-            f"reranker: {config['reranker_strategy']}"
+def warn_if_unavailable() -> None:
+    """Says so up front when questions would fail, and stays silent otherwise."""
+    if get_health() != "healthy":
+        st.warning(
+            "The service is starting up or unavailable, so answers may not work yet. "
+            "Try again in a minute."
         )
-    st.sidebar.caption(API_URL)
+
+
+def describe_source(doc: dict) -> dict:
+    """Turns a stored chunk into what a reader needs: label, path, link and code."""
+    path = doc["file_path"].split("/", 1)[-1]  # drop the repo folder
+    symbol = re.sub(r"\s*\{\s*#.*?\}", "", doc.get("symbol_name") or "")
+    symbol = symbol.replace("`", "").replace("::", ".").strip()
+    # Chunks open with an embedding header (file, class, method) and a dashed rule.
+    code = re.split(r"^-{40}\s*\n", doc.get("chunk_text", ""), maxsplit=1, flags=re.M)
+    return {
+        "symbol": symbol or path.rsplit("/", 1)[-1],
+        "path": path,
+        # HEAD, without a line number: the indexed commit was not recorded, so an
+        # exact line could point at the wrong code.
+        "url": f"{REPOS[doc['repo']]['url']}/blob/HEAD/{path}",
+        "code": code[-1].strip("\n"),
+        "language": (doc.get("language") or "python").lower(),
+        "lines": (
+            f"lines {doc['start_line']}–{doc['end_line']}"
+            if doc.get("start_line") is not None
+            else ""
+        ),
+    }
+
+
+def render_source(doc: dict, label: str, expanded: bool = False) -> None:
+    source = describe_source(doc)
+    with st.expander(label, expanded=expanded):
+        where = f"{source['path']}, {source['lines']}" if source["lines"] else source["path"]
+        st.caption(f"{where} · [Open on GitHub]({source['url']})")
+        # Long chunks scroll in place, so one docs page can't bury the other sources.
+        is_long = len(source["code"]) > 700
+        st.code(
+            source["code"],
+            language=source["language"],
+            wrap_lines=True,
+            height=320 if is_long else "content",
+        )
