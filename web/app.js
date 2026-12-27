@@ -37,7 +37,7 @@ function card(doc, i, id = "") {
   return `<article class="source ${doc.repo}" ${id && `id="${id}"`} style="--i:${i}">
     <header><h3>${esc(source.name)}</h3>
     <p>${esc(source.path)}${source.lines && `, ${source.lines}`} · <a href="${esc(source.url)}" target="_blank" rel="noopener">Open on GitHub</a></p></header>
-    <pre tabindex="0"><code>${doc.language === "python" ? highlight(source.code) : esc(source.code)}</code></pre></article>`;
+    <pre tabindex="0"><code>${highlight(source.code, doc.language)}</code></pre></article>`;
 }
 
 /** Both project columns. `used` gets cards, `rest` is folded away. */
@@ -47,7 +47,7 @@ function sides(used, rest, foldLabel) {
       const mine = used.filter((doc) => doc.repo === repo);
       const more = rest.filter((doc) => doc.repo === repo);
       return `<div class="side ${repo}"><h2>${name}</h2>
-        ${mine.map((doc, i) => card(doc, i, `source-${used.indexOf(doc)}`)).join("") || `<p>No ${name} code was used here.</p>`}
+        ${mine.map((doc, i) => card(doc, i, `source-${used.indexOf(doc)}`)).join("") || `<p>No ${name.toLowerCase()} code was used here.</p>`}
         ${more.length ? `<details><summary>${foldLabel(more.length)}</summary>${more.map((doc) => card(doc, 0)).join("")}</details>` : ""}</div>`;
     })
     .join("");
@@ -62,8 +62,8 @@ function showMatches(docs, waiting) {
   const found = docs.length ? `Found ${docs.length} pieces of code in ${files} files` : "Nothing matched";
   const middle = waiting
     ? `<div class="wait"><h2>${found}</h2><p>Reading them and writing your answer. This usually takes 5 to 10 seconds.</p>
-       <div class="meet"><i class="fastapi"></i><i class="qdrant-client"></i></div></div>`
-    : `<h2>${found}</h2>${docs.length ? "" : "<p>Try naming the function or class you have in mind.</p>"}`;
+       <div class="meet"><i class="saleor-dashboard"></i><i class="saleor"></i></div></div>`
+    : `<h2>${found}</h2>${docs.length ? "" : "<p>Try naming the action you have in mind, such as refunding an order.</p>"}`;
   const rest = waiting ? [] : docs.filter((doc) => !used.includes(doc));
   result.innerHTML = `<div class="stage ${waiting ? "" : "code-only"}"><div class="middle">${middle}</div>
     ${docs.length ? sides(used, rest, (n) => `${n} weaker matches`) : ""}</div>`;
@@ -125,8 +125,8 @@ function drawThreads() {
     const id = cite.hash.slice(1);
     if (drawn.has(id)) continue;
     drawn.add(id);
-    const repo = cite.classList.contains("fastapi") ? "fastapi" : "qdrant-client";
-    const left = repo === "fastapi";
+    const left = cite.classList.contains("saleor-dashboard");
+    const repo = left ? "saleor-dashboard" : "saleor";
     const from = cite.getBoundingClientRect();
     const to = $(`#${id}`).getBoundingClientRect();
     html += `<path class="${repo}" data-to="${id}" pathLength="1" d="${curve(
