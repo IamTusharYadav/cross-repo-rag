@@ -1,0 +1,395 @@
+{
+ "note": "Written from the source before any indexing or search. Each entry in \"needs\" is one piece the AI must be given; any alternative inside it will do. A piece counts only if the text the AI receives contains it.",
+ "commits": {
+  "saleor": "30e96205b5ec2045a8f298aea62f831a296eecfe",
+  "saleor-dashboard": "8c99bf172c21abf86785fa2b9e5829d0deef21ba"
+ },
+ "questions": [
+  {
+   "id": "T1",
+   "set": "test",
+   "question": "What happens when staff cancel an order, and does the reserved stock go back?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderCancelMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderCancelDialog/OrderCancelDialog.tsx",
+      "contains": "buttonCancelOrder"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_cancel.py",
+      "contains": "deactivate_order_gift_cards(order.id"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/order/actions.py",
+      "contains": "def cancel_order("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T2",
+   "set": "test",
+   "question": "When someone fulfills an order without enough stock, why does a warning appear, and can they continue anyway?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderFulfillPage/OrderFulfillPage.tsx",
+      "contains": "setDisplayStockExceededDialog(true)"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_fulfill.py",
+      "contains": "allow_stock_to_be_exceeded = cleaned_input.get("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T3",
+   "set": "test",
+   "question": "If I delete a product that is still in a draft order, what happens to that order?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/products/views/ProductUpdate/ProductUpdate.tsx",
+      "contains": "useProductDeleteMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/products/components/ProductDeleteDialog/ProductDeleteDialog.tsx",
+      "contains": "onConfirm"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/product/mutations/product/product_delete.py",
+      "contains": "order_line_product_removed_event("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T4",
+   "set": "test",
+   "question": "Why can't I publish a product in a sales channel when it has no category?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/products/views/ProductUpdate/handlers/useProductUpdateHandler.ts",
+      "contains": "useProductChannelListingUpdateMutation()"
+     },
+     {
+      "file": "saleor-dashboard/src/products/views/ProductVariant/useSubmitChannels.ts",
+      "contains": "useProductChannelListingUpdateMutation()"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/product/mutations/channels.py",
+      "contains": "def validate_product_without_category("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T5",
+   "set": "test",
+   "question": "What does marking an order as paid do, and why does it fail without a billing address?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderMarkAsPaidMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderMarkAsPaidDialog/OrderMarkAsPaidDialog.tsx",
+      "contains": "transactionReference"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_mark_as_paid.py",
+      "contains": "def clean_billing_address("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T6",
+   "set": "test",
+   "question": "Can staff grant a refund bigger than what the customer was charged?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/views/OrderGrantRefund/OrderGrantRefund.tsx",
+      "contains": "useOrderGrantRefundAddMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderGrantRefundPage/OrderGrantRefundPage.tsx",
+      "contains": "onSubmit"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_grant_refund_create.py",
+      "contains": "Amount cannot be greater than the charged amount"
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T7",
+   "set": "test",
+   "question": "How does exporting products to a file work, and what creates the finished file?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/products/views/ProductList/ProductList.tsx",
+      "contains": "useProductExportMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/products/components/ProductExportDialog/ProductExportDialog.tsx",
+      "contains": "onSubmit"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/csv/mutations/export_products.py",
+      "contains": "export_products_task.delay("
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/csv/utils/export.py",
+      "contains": "def export_products("
+     },
+     {
+      "file": "saleor/saleor/csv/tasks.py",
+      "contains": "def export_products_task("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T8",
+   "set": "test",
+   "question": "What gets checked before a draft order becomes a real order?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderDraftFinalizeMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/views/OrderDetails/OrderDraftDetails/index.tsx",
+      "contains": "orderDraftFinalize"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/draft_order_complete.py",
+      "contains": "        validate_draft_order(\n"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/utils.py",
+      "contains": "def validate_draft_order("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T9",
+   "set": "test",
+   "question": "What happens when I add a video link to a product instead of uploading a picture?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/products/views/ProductUpdate/ProductUpdate.tsx",
+      "contains": "handleMediaUrlUpload = async"
+     },
+     {
+      "file": "saleor-dashboard/src/products/components/ProductExternalMediaDialog/ProductExternalMediaDialog.tsx",
+      "contains": "onSubmit"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/product/mutations/product/product_media_create.py",
+      "contains": "media_url"
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T10",
+   "set": "test",
+   "question": "Is the customer emailed when staff change the tracking number?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderFulfillmentUpdateTrackingMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderFulfillmentTrackingDialog/OrderFulfillmentTrackingDialog.tsx",
+      "contains": "trackingNumber"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/fulfillment_update_tracking.py",
+      "contains": "notify_customer = input.get("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "P1",
+   "set": "practice",
+   "question": "What happens when staff void a payment on an order?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderVoidMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderPaymentVoidDialog/OrderPaymentVoidDialog.tsx",
+      "contains": "onConfirm"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_void.py",
+      "contains": "def perform_mutation("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "P2",
+   "set": "practice",
+   "question": "What happens to draft orders when I delete one version of a product, such as one size?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/products/views/ProductVariant/ProductVariant.tsx",
+      "contains": "useVariantDeleteMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/products/components/ProductVariantDeleteDialog/ProductVariantDeleteDialog.tsx",
+      "contains": "onConfirm"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/product/mutations/product_variant/product_variant_delete.py",
+      "contains": "def perform_mutation("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "P3",
+   "set": "practice",
+   "question": "How is the new order saved when I drag product variants into a different order?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/products/views/ProductVariant/ProductVariant.tsx",
+      "contains": "useProductVariantReorderMutation({})"
+     },
+     {
+      "file": "saleor-dashboard/src/products/views/ProductVariantCreate.tsx",
+      "contains": "useProductVariantReorderMutation({})"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/product/mutations/product_variant/product_variant_reorder.py",
+      "contains": "def perform_mutation("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "P4",
+   "set": "practice",
+   "question": "Can I give a discount on an order that customers have already placed?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/products/components/OrderDiscountProviders/OrderDiscountProvider.tsx",
+      "contains": "useOrderDiscountAddMutation({"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_discount_add.py",
+      "contains": "def perform_mutation("
+     },
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_discount_common.py",
+      "contains": "def "
+     }
+    ]
+   ]
+  },
+  {
+   "id": "P5",
+   "set": "practice",
+   "question": "What does approving a fulfillment do, and can it be blocked when the order is unpaid?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderFulfillmentApproveMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderFulfillmentApproveDialog/OrderFulfillmentApproveDialog.tsx",
+      "contains": "onConfirm"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/fulfillment_approve.py",
+      "contains": "def perform_mutation("
+     }
+    ]
+   ]
+  },
+  {
+   "id": "P6",
+   "set": "practice",
+   "question": "How does staff collect a payment that was only authorised at checkout?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderCaptureMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderCaptureDialog/OrderCaptureDialog.tsx",
+      "contains": "onSubmit"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_capture.py",
+      "contains": "def perform_mutation("
+     }
+    ]
+   ]
+  }
+ ]
+}
