@@ -9,8 +9,7 @@ uvicorn==0.49.0
 slowapi==0.1.9
 
 # LLM providers
-groq==1.5.0
-cerebras_cloud_sdk==1.67.0
+openai==3.76.1
 
 # Core
 pydantic==2.13.4

@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from src.core.exceptions import (
     BaseRAGException,
+    BudgetExceededError,
     RepositoryNotFoundError,
     VectorStoreError,
     LLMProviderError,
@@ -13,6 +14,7 @@ EXCEPTION_HTTP_MAP = {
     RepositoryNotFoundError: 404,
     IngestionError: 422,
     LLMProviderError: 502,
+    BudgetExceededError: 503,
     VectorStoreError: 503,
 }
 

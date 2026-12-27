@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
 
@@ -16,16 +16,30 @@ class Settings(BaseSettings):
 
     # Qdrant Vector DB Settings. Optional: when QDRANT_URL is unset,
     # VectorStoreManager falls back to a local persistent instance.
-    QDRANT_API_KEY: Optional[str] = None
+    # Keys use repr=False so a traceback that prints Settings cannot leak them.
+    QDRANT_API_KEY: Optional[str] = Field(default=None, repr=False)
     QDRANT_URL: Optional[str] = None
 
     # Collection Names. Production = the code-specific model's collection (see
     # DENSE_EMBEDDING_MODEL). To revert to bge, set this back to "cross_repo_rag".
     COLLECTION_NAME: str = "cross_repo_rag_codesearch"
 
-    # LLM Cascade Keys. Optional: LLMGenerator skips providers whose key is missing.
-    GROQ_API_KEY: Optional[str] = None
-    CEREBRAS_API_KEY: Optional[str] = None
+    # Amazon Bedrock. Optional: without a key, search works but answers don't.
+    BEDROCK_API_KEY: Optional[str] = Field(default=None, repr=False)
+    BEDROCK_REGION: str = "eu-central-1"
+
+    # Tried in order until one answers: (model id, API path, USD per million input
+    # tokens, USD per million output tokens). The path and the regions differ by
+    # model, so copy both from its model card. Models get retired; if answers degrade:
+    # https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle.html
+    LLM_CASCADE: List[Tuple[str, str, float, float]] = [
+        ("google.gemma-4-31b", "/openai/v1", 0.168, 0.48),
+        ("openai.gpt-oss-120b", "/v1", 0.20, 0.79),
+    ]
+    LLM_DAILY_BUDGET_USD: float = 0.50
+    # Includes the model's hidden reasoning tokens, so leave room above the length
+    # of the answer itself.
+    LLM_MAX_OUTPUT_TOKENS: int = 2500
 
     # Model Configurations
     # Production dense model: code-specific, won the A/B vs bge-base
@@ -75,6 +89,7 @@ class Settings(BaseSettings):
     LOG_DIR: Path = Field(default=PROJECT_ROOT / "logs")
     DATA_DIR: Path = Field(default=PROJECT_ROOT / "data")
     DB_PATH: Path = Field(default=PROJECT_ROOT / "data" / "ingestion_state.db")
+    BUDGET_DB_PATH: Path = Field(default=PROJECT_ROOT / "data" / "llm_budget.db")
 
     # Pydantic configuration configuration
     model_config = SettingsConfigDict(

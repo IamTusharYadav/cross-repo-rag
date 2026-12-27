@@ -74,6 +74,7 @@ def page() -> None:
         input_col, button_col = st.columns([6, 1])
         query = input_col.text_input(
             "Query",
+            max_chars=1000,
             placeholder="Search both repositories…",
             label_visibility="collapsed",
         )

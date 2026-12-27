@@ -92,6 +92,7 @@ def page() -> None:
         input_col, button_col = st.columns([6, 1])
         query = input_col.text_input(
             "Question",
+            max_chars=1000,
             placeholder="e.g., How do I initialize a Qdrant client inside a FastAPI lifespan?",
             label_visibility="collapsed",
         )

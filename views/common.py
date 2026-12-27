@@ -42,6 +42,13 @@ def api_post(path: str, payload: dict, timeout: int = 30) -> dict:
             f"The API at `{API_URL}` is not reachable. If you are running "
             "locally, start it with `uvicorn src.main:app` and try again."
         )
+    # Domain errors (budget reached, all LLMs down) carry a user-ready message.
+    try:
+        message = response.json()["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        message = None
+    if message:
+        raise APIError(message)
     if response.status_code == 429:
         raise APIError("Rate limit reached. Wait a moment and try again.")
     if response.status_code == 503:
