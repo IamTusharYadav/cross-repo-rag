@@ -1,4 +1,6 @@
-# Qdrant is cloud-hosted, so only the app + dashboard + TLS proxy run here.
+# Qdrant is cloud-hosted, so only the app + dashboard run here. TLS and hostname routing are
+# handled by a reverse proxy outside this file, which reaches both services by name over the
+# external `edge` network. Create it once with: docker network create edge
 services:
   api:
     build: .
@@ -8,6 +10,9 @@ services:
     env_file: .env
     volumes:
       - api_data:/app/data # daily LLM budget; must survive deploys
+    networks:
+      - default
+      - edge
 
   dashboard:
     image: cross-repo-rag:latest
@@ -18,24 +23,13 @@ services:
       - BACKEND_API_URL=http://api:8000
     depends_on:
       - api
+    networks:
+      - default
+      - edge
 
-  # Reverse proxy with automatic HTTPS (Let's Encrypt). Fronts the dashboard and
-  # API on the domain; certs persist in the caddy_data volume across restarts.
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      - api
-      - dashboard
+networks:
+  edge:
+    external: true
 
 volumes:
   api_data:
-  caddy_data:
-  caddy_config:

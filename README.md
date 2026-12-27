@@ -159,10 +159,11 @@ pytest -q                      # 27 logic tests
 
 ## Docker
 
-Qdrant is cloud-hosted, so only the app, dashboard, and TLS proxy run in containers:
+Qdrant is cloud-hosted, so only the app and dashboard run from this file:
 
 ```bash
-docker compose up --build      # api :8000 · dashboard :8501 · caddy :80/:443
+docker network create edge     # once; the reverse proxy joins this network
+docker compose up --build      # api :8000 · dashboard :8501
 ```
 
 The embedding models are baked into the image at build time (no cold download on
