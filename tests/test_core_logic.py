@@ -1,5 +1,6 @@
 """logic tests: redaction, eval metric math, reranker ordering, prompt budget."""
 
+from src.core.config import settings
 from src.utils.redactor import redact_python_text, redact_markdown_text
 from src.retriever.models import (
     RetrievalConfig,
@@ -220,7 +221,8 @@ class _StubSearchEngine:
         return self._by_repo.get(repo, [])
 
 
-def test_all_repos_expansion_reaches_second_repo_from_single_repo_primary():
+def test_all_repos_expansion_reaches_second_repo_from_single_repo_primary(monkeypatch):
+    monkeypatch.setattr(settings, "INDEXED_REPOS", ["fastapi", "qdrant-client"])
     # Primary pass is ALL fastapi — the cross-repo failure mode.
     primary = [_rdoc("f1", "fastapi", 0.03)]
     stub = _StubSearchEngine(

@@ -22,6 +22,7 @@ from src.retriever.models import (
     RetrievalResult,
     RetrievedDocument,
 )
+from src.retriever.operation_picker import OperationPicker
 from src.retriever.pipeline import RetrieverPipeline
 from src.generation.generator import LLMGenerator
 from src.generation.models import GenerationResult
@@ -62,15 +63,12 @@ async def lifespan(app: FastAPI):
             embedder_service = EmbeddingService()
 
             reranker_strategy = RerankerStrategy(settings.RERANKER_STRATEGY)
-            # Hybrid + Repo Expansion is the production config: the ablation
-            # (eval/report.md) shows it ties Dense on overall MRR but wins the
-            # cross-repo capability this project is about — Repository Recall 0.98
-            # vs 0.92, cross-repo Complete MRR 0.083 vs 0.014 (6x), and deeper
-            # Recall@10 — for ~150 ms extra. Dense is a one-line revert (DENSE /
-            # NONE). Reranker stays env-driven (default: none).
+            # LINKED follows GraphQL operations between the dashboard and the backend:
+            # 7 of 10 two-project questions got every file they need, against 0 of 10
+            # for REPOSITORY (eval/saleor_report.md). Reranker stays env-driven.
             production_config = RetrievalConfig(
                 search_strategy=SearchStrategy.HYBRID,
-                expansion_strategy=ExpansionStrategy.REPOSITORY,
+                expansion_strategy=ExpansionStrategy.LINKED,
                 reranker_strategy=reranker_strategy,
             )
 
@@ -87,6 +85,7 @@ async def lifespan(app: FastAPI):
                 vdb_manager=vector_store_manager,
                 embedder=embedder_service,
                 cross_encoder=cross_encoder_service,
+                operation_picker=OperationPicker(),
                 config=production_config,
             )
 
@@ -294,10 +293,10 @@ class RetrievalPayload(BaseModel):
 @app.post("/retrieve", response_model=RetrievalPayload, status_code=status.HTTP_200_OK)
 @limiter.limit("30/minute")
 async def retrieve_context(request: Request, payload: QueryRequest):
-    """Retrieval-only: returns ranked code chunks without invoking the LLM.
+    """Retrieval-only: returns ranked code chunks without writing an answer.
 
     Serves the eval harness, the dashboard's retrieval inspector, and any caller
-    that wants candidate chunks without paying the LLM's latency and token cost.
+    that wants candidate chunks. The only AI call is the small one that picks operations.
     """
     if not retrieval_pipeline:
         raise HTTPException(
@@ -340,7 +339,7 @@ async def get_system_telemetry():
     reranker_active = cross_encoder_service is not None
     config = retrieval_pipeline.config if retrieval_pipeline else None
     return {
-        "active_environments": ["FastAPI", "Qdrant Python SDK"],
+        "repositories": settings.INDEXED_REPOS,
         "dense_model": settings.DENSE_EMBEDDING_MODEL,
         "sparse_model": settings.SPARSE_EMBEDDING_MODEL,
         "search_strategy": config.search_strategy.value if config else None,

@@ -22,7 +22,7 @@ class Settings(BaseSettings):
 
     # Collection Names. Production = the code-specific model's collection (see
     # DENSE_EMBEDDING_MODEL). To revert to bge, set this back to "cross_repo_rag".
-    COLLECTION_NAME: str = "cross_repo_rag_codesearch"
+    COLLECTION_NAME: str = "saleor_codesearch"
 
     # Amazon Bedrock. Optional: without a key, search works but answers don't.
     BEDROCK_API_KEY: Optional[str] = Field(default=None, repr=False)
@@ -72,12 +72,9 @@ class Settings(BaseSettings):
     # it is not shipped. See docs/decisions.md (Benchmark E).
     RERANKER_STRATEGY: str = "none"
 
-    # Repositories present in the collection. The ALL_REPOS expansion strategy
-    # queries each of these so cross-repo questions are guaranteed a per-repo slot
-    # (the REPOSITORY strategy only re-queries repos already in the primary pool
-    # and bails when fewer than two are, structurally missing the second repo).
+    # Repositories in the collection, each searched on its own for every question.
     INDEXED_REPOS: List[str] = Field(
-        default_factory=lambda: ["fastapi", "qdrant-client"]
+        default_factory=lambda: ["saleor-dashboard", "saleor"]
     )
 
     # CORS: origins allowed to call the API from a browser (the website / any UI
