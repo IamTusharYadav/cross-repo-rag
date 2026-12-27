@@ -206,6 +206,20 @@ This document records the architectural decisions, trade-offs, and evidence behi
 
 ---
 
+## 18. New Repository Pair: Saleor's Dashboard and Backend
+
+*(16 and 17 cover an experiment that was measured and stopped before release, so they are not in this file.)*
+
+* **Context**: FastAPI and the Qdrant client never mention each other: no imports, no docs pages, no issues. Decision 14 had already traced the poor two-repository results to that. The answers people wanted were in neither repository.
+* **Decision**: index one product that lives in two repositories, Saleor's dashboard (TypeScript) and backend (Python). They meet at GraphQL: the dashboard sends `orderCancel`, and the backend maps `order_cancel` to the class `OrderCancel`.
+* **How the link is used**: every chunk carries the operations it sends or handles. A small AI call picks at most two operations for the question from those both sides know. The code tied to them comes first, then the functions that code calls, then ordinary hybrid search in each repository. If the AI call fails, search carries on without it.
+* **Result**: 7 of 10 two-repository questions got every piece of code they need, against 0 of 10 for Decision 15's setup on the same index. The pass mark of 7 was set beforehand. Details and limits: `eval/saleor_report.md`.
+* **What did not work**: following links only from search hits passed 1 of 6 practice questions, because plain words rarely surfaced the right code to start from. Picking the operation first passed 5 of 6.
+* **Fixed on the way**: class chunks held only the `class` line, so fields and permissions were never searchable; and chunk ids used the file's name without its folder, so same-named files overwrote each other.
+* **Trade-off**: about half a second and a fraction of a cent more per question, and only orders, products, stock and payments are covered.
+
+---
+
 ## Benchmark Results
 
 All runs use the 30-question benchmark from Decision 5.

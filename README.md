@@ -1,12 +1,12 @@
 # Cross-Repository RAG
 
-**Ask one question that spans two codebases — get an answer grounded in both.**
+**Ask what happens when someone clicks a button, and get an answer that follows the code across two repositories.**
 
-This system indexes the [FastAPI](https://github.com/fastapi/fastapi) and
-[Qdrant Python client](https://github.com/qdrant/qdrant-client) repositories
-*together* and answers integration questions no single doc site covers — e.g.
-*"How should an `AsyncQdrantClient` be initialized inside a FastAPI lifespan?"* —
-pulling evidence from **both** repos in one response.
+[Saleor](https://github.com/saleor/saleor) is an open-source online shop. Its staff
+[dashboard](https://github.com/saleor/saleor-dashboard) (TypeScript) and its backend (Python) live in separate
+repositories, so a question like *"If I delete a product that is still in a draft order, what happens to that
+order?"* can't be answered from either one alone. This app indexes both, links every dashboard action to the
+backend code that handles it, and writes the answer from the code on both sides.
 
 [![Live Demo](https://img.shields.io/badge/live-crossrepo.tusharyadav.dev-2ea44f?style=flat-square)](https://crossrepo.tusharyadav.dev)
 [![API](https://img.shields.io/badge/API-api.tusharyadav.dev%2Fdocs-blue?style=flat-square)](https://api.tusharyadav.dev/docs)
@@ -20,56 +20,28 @@ pulling evidence from **both** repos in one response.
 
 ---
 
-## The differentiator is the measurement
-
-Most RAG portfolios show a pipeline. This one shows **evidence**. Every retrieval
-claim is backed by a reproducible ablation (`eval/report.md`), and the design was
-driven by results — including **negative** ones that led to *removing* features
-rather than shipping them:
-
-- A **cross-encoder reranker** was built, benchmarked, and **dropped** — it lowered
-  MRR and cost 12 s/query.
-- Two **cross-repo completeness** fixes (query-every-repo, LLM query decomposition)
-  were built and **both failed** — which correctly diagnosed the gap as a *dataset*
-  problem, not a retrieval one.
-- Every decision, trade-off, and dead end is logged in
-  [`docs/decisions.md`](docs/decisions.md) — 15 ADRs with benchmark tables.
-
----
-
 ## Results
 
-Retrieval-only, **file-level exact** matching, 30 hand-written questions (10 FastAPI /
-10 Qdrant / 10 cross-repo), chunks deduped to unique files before scoring. Full
-methodology: [`eval/report.md`](eval/report.md) · [`docs/decisions.md`](docs/decisions.md).
+Ten plain-words questions, each needing code from **both** repositories. A question passes only if the AI is
+given **every** piece of code it needs.
 
-| Config | Strict MRR | Complete MRR | Repo Recall | Recall@10 | P95 |
-|:--|--:|--:|--:|--:|--:|
-| Dense only | 0.451 | 0.286 | 0.917 | 0.65 | **74 ms** |
-| Hybrid (Dense + BM25 + RRF) | 0.425 | 0.280 | 0.983 | 0.717 | 75 ms |
-| **Hybrid + Repo Expansion** ⭐ | 0.445 | 0.284 | **0.983** | **0.717** | 220 ms |
-| + Cross-Encoder | 0.404 | 0.246 | 0.983 | 0.70 | 12 399 ms |
+| Search | Questions with all the code |
+|:--|--:|
+| Hybrid search in both repositories (dense + BM25) | 0/10 |
+| **Pick the operation, then follow it across** ⭐ | **7/10** |
 
-**⭐ shipped config.** Dense and Hybrid + Repo Expansion *tie* on overall MRR
-(0.451 vs 0.445), so the tiebreaker is the capability this project is about:
-Hybrid + Repo Expansion wins **Repository Recall** (0.98 vs 0.92), **cross-repo
-Complete MRR** (0.083 vs 0.014, **6×**), and Recall@10 — for ~150 ms. Plain Dense
-is a one-line revert (`config.py`).
+The pass mark (7) and the questions were fixed before anything was indexed, and the ten were run once on a frozen
+version. It is a small test that checks the code found, not the wording of the answer. Every question, miss and
+limit is in [`eval/saleor_report.md`](eval/saleor_report.md).
 
-<details>
-<summary><b>The most interesting finding — cross-repo completeness</b></summary>
+**Why ordinary search fails here.** People say "delete one size of a product"; the code says
+`productVariantDelete`. The operation name is the one thing both repositories share, so a small AI call picks it from
+the list of shared operations, and the rest is a lookup.
 
-`Complete MRR` (requires *all* golden files, not just the first) revealed that
-cross-repo questions rarely retrieve *both* the FastAPI and Qdrant files — Strict
-MRR and Repository Recall had hidden it. Two structural retrieval fixes both failed
-to move it, which traced the root cause to **synthetic golden labels**: questions
-pointing at framework-*internal* files that don't contain the answer. Relabeling
-those to the genuine usage docs lifted cross-repo Complete MRR from ≈ 0.01 to ≈ 0.08
-**with no LLM**. It stays low because the metric is **mathematically capped at 0.5**
-for two-file questions (both can first co-occur at ranks 1–2). A held-out set
-confirms no overfit (Dense Strict MRR 0.54 ≥ tuned 0.45). Full write-up:
-[`docs/decisions.md`](docs/decisions.md), Decisions 13–15.
-</details>
+**How it got here.** The first version covered FastAPI and the Qdrant client. Two attempts to fix its two-repository
+questions failed, because neither repository mentions the other: there was nothing to find. That work, including the
+features that were measured and dropped, is in [`docs/decisions.md`](docs/decisions.md) and
+[`eval/report.md`](eval/report.md).
 
 ---
 
@@ -79,7 +51,7 @@ confirms no overfit (Dense Strict MRR 0.54 ≥ tuned 0.45). Full write-up:
 flowchart LR
     subgraph Ingest["Ingestion — incremental"]
         direction TB
-        SRC[FastAPI + Qdrant<br/>source files] --> CH[AST + Markdown<br/>chunking]
+        SRC[Saleor dashboard + backend<br/>TypeScript + Python] --> CH[AST chunking<br/>+ operation links]
         CH --> RD[redact secrets]
         RD --> EM[embed<br/>code-specific model]
         LED[(SQLite ledger<br/>SHA-256 · drift prune)] -. skip unchanged .-> CH
@@ -87,9 +59,9 @@ flowchart LR
     EM --> VDB[(Qdrant Cloud<br/>dense + BM25)]
     subgraph Query["Query — online, FastAPI"]
         direction TB
-        Q[question] --> HS[hybrid search<br/>dense + BM25 + RRF]
-        HS --> EX[repo-scoped<br/>expansion]
-        EX --> CTX[token-budgeted<br/>context]
+        Q[question] --> PK[AI picks the<br/>shared operation]
+        PK --> HS[code on both sides of it<br/>+ hybrid search per repo]
+        HS --> CTX[token-budgeted<br/>context]
         CTX --> LLM[Amazon Bedrock<br/>2-model cascade · JSON]
         LLM --> ANS[answer + sources<br/>+ limitations]
     end
@@ -99,7 +71,7 @@ flowchart LR
 | Layer | Location | Notes |
 |:--|:--|:--|
 | **Ingestion** | `src/ingest.py`, `src/chunkers/`, `src/db/` | Incremental: SHA-256 ledger, deterministic UUID5 IDs, drift pruning, deleted-file reconciliation |
-| **Retrieval** | `src/retriever/` | Hybrid dense+BM25 (RRF), repo-scoped expansion; reranker & decomposition are pluggable strategies |
+| **Retrieval** | `src/retriever/` | Picks the GraphQL operation, follows it to both sides, then hybrid dense+BM25 (RRF) per repository; other strategies stay pluggable |
 | **Generation** | `src/generation/`, `src/core/llm.py` | Two-model Bedrock cascade (Gemma 4 31B → gpt-oss-120b) with a daily spending cap, JSON-schema output, token-budgeted prompt |
 | **API** | `src/main.py` | FastAPI — `/query`, `/retrieve`, `/health`, `/metrics` |
 | **Website** | `web/` | Plain HTML, CSS and JavaScript, no build step: ask a question, search the code, accuracy results |
@@ -116,10 +88,9 @@ FastEmbed BM25 · Amazon Bedrock · Docker Compose · Caddy.
   updates existing vectors in place (UUID5 identity), and prunes orphaned chunks — no
   re-embed-everything on each run.
 - **Code-specific embeddings, chosen by A/B.** `st-codesearch-distilroberta-base` beat
-  general-purpose `bge-base-en-v1.5` by **+19% MRR** *and* runs faster (it's distilled).
-- **A benchmark you can trust.** Exact file-level matching, chunk→file dedupe, a
-  Strict *and* Complete MRR split by category, a **held-out set** to check overfitting,
-  and logic tests over the metric math, dedupe, reranker order, and prompt budget.
+  general-purpose `bge-base-en-v1.5` by **+19% MRR** on the first corpus *and* runs faster (it's distilled).
+- **Two languages, one link.** TypeScript is split with tree-sitter and Python with `ast`. A component that calls
+  `useOrderCancelMutation` and the class behind `order_cancel = OrderCancel.Field()` both carry `orderCancel`.
 - **Grounded, structured output.** The model must answer only from retrieved context
   and returns `{ answer, supporting_symbols, limitations }`; a second
   Bedrock model takes over if the first fails, and calls stop at a daily budget.
@@ -133,7 +104,16 @@ python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\a
 pip install -r requirements.txt
 cp .env.example .env                                  # add your keys (below)
 
-python -m src.ingest                                  # one-time: chunk + embed both repos → Qdrant
+# The code to index, at the commits the site links to
+git clone --filter=blob:none --no-checkout https://github.com/saleor/saleor data/saleor
+git -C data/saleor sparse-checkout set --no-cone saleor/{order,product,warehouse,csv,payment,invoice,permission}/ \
+  saleor/graphql/{order,product,warehouse,csv,payment,invoice}/
+git -C data/saleor checkout 30e96205b5ec2045a8f298aea62f831a296eecfe
+git clone --filter=blob:none --no-checkout https://github.com/saleor/saleor-dashboard data/saleor-dashboard
+git -C data/saleor-dashboard sparse-checkout set --no-cone src/orders/ src/products/
+git -C data/saleor-dashboard checkout 8c99bf172c21abf86785fa2b9e5829d0deef21ba
+
+python -m src.ingest                                  # one-time: chunk + embed both repos → Qdrant (~20 min on a CPU)
 uvicorn src.main:app --reload                         # API  → http://localhost:8000
 python -m http.server 8501 -d web                     # website → http://localhost:8501
 ```
@@ -145,13 +125,13 @@ Leave `QDRANT_URL` unset to use a local on-disk Qdrant.
 
 ```bash
 curl -s https://api.tusharyadav.dev/query -H 'content-type: application/json' \
-  -d '{"query":"How should an AsyncQdrantClient be initialized in a FastAPI lifespan?"}' | jq .answer
+  -d '{"query":"Is the customer emailed when staff change the tracking number?"}' | jq .answer
 ```
 
 **Reproduce the benchmark:**
 
 ```bash
-python -m eval.run_eval        # writes eval/report.md + per-question traces
+python eval/run_saleor.py data test   # needs a local index (QDRANT_URL unset)
 pytest -q                      # Python tests
 node --test web/text.test.mjs  # website tests
 ```
