@@ -4,6 +4,7 @@ from typing import List, Optional, Set
 from src.core.config import settings
 from src.retriever.models import RetrievalConfig, ExpansionStrategy, RetrievedDocument
 from src.retriever.search_engine import CodebaseSearchEngine
+from src.retriever.operation_picker import OperationPicker
 from src.retriever.query_decomposer import QueryDecomposer
 
 logger = logging.getLogger(__name__)
@@ -14,9 +15,12 @@ class RepositoryExpander:
         self,
         search_engine: CodebaseSearchEngine,
         decomposer: Optional[QueryDecomposer] = None,
+        picker: Optional[OperationPicker] = None,
     ):
         self.search_engine = search_engine
         self.decomposer = decomposer
+        self.picker = picker
+        self._shared: Optional[tuple] = None
 
     def execute_expansion(
         self,
@@ -29,6 +33,9 @@ class RepositoryExpander:
 
         if config.expansion_strategy == ExpansionStrategy.DECOMPOSE:
             return self._decompose_expansion(query_text, primary_candidates, config)
+
+        if config.expansion_strategy == ExpansionStrategy.LINKED:
+            return self._linked_expansion(query_text, config)
 
         if config.expansion_strategy == ExpansionStrategy.ALL_REPOS:
             # Query EVERY indexed repo, always — so a cross-repo question gets a
@@ -72,6 +79,49 @@ class RepositoryExpander:
             expanded_pool.sort(key=lambda d: d.dense_score or 0.0, reverse=True)
 
         return expanded_pool
+
+    def _linked_expansion(
+        self, query_text: str, config: RetrievalConfig
+    ) -> List[RetrievedDocument]:
+        """Code tied to the operations the question is about, then each repo's own hits
+        in turn. A hit tied to another operation brings its best match across the link."""
+        search = self.search_engine.search_by_repo
+        repos = settings.INDEXED_REPOS
+        merged = {}
+
+        def add(docs) -> None:
+            for doc in filter(None, docs):
+                merged.setdefault(doc.id, doc)
+
+        per_operation = []
+        for operation in self._pick_operations(query_text):
+            tied = [search(query_text, repo, config, [operation], limit=5) for repo in repos]
+            # What the code calls by name, such as cancel_order(), often does the work.
+            called = [
+                search(query_text, repo, config, names=names, limit=2) if names else []
+                for repo, docs in zip(repos, tied)
+                for names in [sorted({c for d in docs for c in d.metadata.get("calls") or []})]
+            ]
+            per_operation.append([doc for tier in zip_longest(*tied, *called) for doc in tier])
+        for tier in zip_longest(*per_operation):
+            add(tier)
+
+        for tier in zip_longest(*(search(query_text, repo, config) for repo in repos)):
+            for doc in filter(None, tier):
+                add([doc])
+                operations = doc.metadata.get("operations")
+                for repo in repos if operations else ():
+                    if repo != doc.repo:
+                        add(search(query_text, repo, config, operations, limit=1))
+        return list(merged.values())
+
+    def _pick_operations(self, query_text: str) -> List[str]:
+        if self.picker is None:
+            return []
+        if self._shared is None:  # the index never changes while the app runs
+            known = [self.search_engine.operations_in(r) for r in settings.INDEXED_REPOS]
+            self._shared = tuple(sorted(set.intersection(*known)))
+        return self.picker.pick(query_text, self._shared)
 
     def _decompose_expansion(
         self,
