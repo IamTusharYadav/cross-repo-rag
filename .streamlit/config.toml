@@ -1,9 +1,26 @@
 [theme]
 base = "light"
-primaryColor = "#3B6EA5"
+primaryColor = "#1B1F27"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F4F5F7"
-textColor = "#1F2430"
+secondaryBackgroundColor = "#F5F6F7"
+textColor = "#1B1F27"
+linkColor = "#1B1F27"
+borderColor = "#DFE2E6"
+showWidgetBorder = true
+baseRadius = "8px"
+# Green means FastAPI code and red means Qdrant code, on every page.
+greenColor = "#00796B"
+greenTextColor = "#00796B"
+redColor = "#C41E45"
+redTextColor = "#C41E45"
+codeTextColor = "#1B1F27"
+codeBackgroundColor = "#F5F6F7"
+headingFontSizes = ["2.25rem", "1.375rem", "1.125rem", "1rem", "1rem", "1rem"]
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+
+[client]
+# Hides Streamlit's own Deploy button and developer menu from visitors.
+toolbarMode = "minimal"
 
 [server]
 # ponytail: Windows reserves 8407-8706 for Hyper-V/WSL, which covers Streamlit's

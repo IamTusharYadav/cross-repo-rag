@@ -103,7 +103,7 @@ flowchart LR
 | **Retrieval** | `src/retriever/` | Hybrid dense+BM25 (RRF), repo-scoped expansion; reranker & decomposition are pluggable strategies |
 | **Generation** | `src/generation/`, `src/core/llm.py` | Two-model Bedrock cascade (Gemma 4 31B → gpt-oss-120b) with a daily spending cap, JSON-schema output, token-budgeted prompt |
 | **API** | `src/main.py` | FastAPI — `/query`, `/retrieve`, `/health`, `/metrics` |
-| **Dashboard** | `app.py` | Streamlit — live query, retrieval inspector, benchmark viewer |
+| **Dashboard** | `app.py` | Streamlit — ask a question, search the code, accuracy results |
 | **Config** | `src/core/config.py` | `pydantic-settings`; everything env-overridable |
 
 **Stack:** FastAPI · Qdrant Cloud · `sentence-transformers` (`st-codesearch-distilroberta-base`, 768-d) ·
