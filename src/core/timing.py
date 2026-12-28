@@ -2,6 +2,8 @@ import time
 import logging
 from contextlib import contextmanager
 
+from src.core.exceptions import OffTopicError
+
 logger = logging.getLogger(__name__)
 
 
@@ -16,6 +18,9 @@ def log_duration(stage_name: str, **metadata):
     try:
         yield
         success = True
+    except OffTopicError:  # the guardrail working, not a failure
+        logger.info(f"[TURNED AWAY] {stage_name}")
+        raise
     except Exception:
         # Automatically extracts the active traceback context and dumps to logs/app.log
         elapsed_ms = (time.perf_counter() - start_time) * 1000
