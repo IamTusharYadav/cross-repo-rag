@@ -66,9 +66,16 @@ class CodebaseSearchEngine:
 
     def operations_in(self, repo_name: str) -> Set[str]:
         """Every GraphQL operation that code in this repo sends or handles."""
+        return self._values_in(repo_name, "operations", 2000)
+
+    def names_in(self, repo_name: str) -> Set[str]:
+        """Every function, class and method name in this repo."""
+        return self._values_in(repo_name, "name", 20000)
+
+    def _values_in(self, repo_name: str, key: str, limit: int) -> Set[str]:
         facet = self.vdb.client.facet(
             collection_name=self.collection_name,
-            key="operations",
+            key=key,
             facet_filter=qmodels.Filter(
                 must=[
                     qmodels.FieldCondition(
@@ -76,7 +83,7 @@ class CodebaseSearchEngine:
                     )
                 ]
             ),
-            limit=2000,
+            limit=limit,
         )
         return {hit.value for hit in facet.hits}
 

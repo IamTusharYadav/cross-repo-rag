@@ -83,6 +83,19 @@ class BudgetExceededError(BaseRAGException):
         )
 
 
+class OffTopicError(BaseRAGException):
+    """Raised when a question has nothing to do with the indexed projects."""
+
+    def __init__(self):
+        super().__init__(
+            message=(
+                "This site only answers questions about how Saleor's dashboard and backend work. "
+                "Try something like: What happens when staff refund an order?"
+            ),
+            error_code="RAG_OFF_TOPIC",
+        )
+
+
 class RepositoryNotFoundError(BaseRAGException):
     """Raised when a context query targets a code workspace that hasn't completed ingestion."""
 

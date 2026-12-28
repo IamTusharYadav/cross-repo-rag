@@ -277,7 +277,9 @@ def test_decompose_expansion_interleaves_and_dedupes():
 
 # Prompt token budget
 def test_prompt_builder_respects_token_budget():
-    builder = PromptBuilder(max_context_tokens=700)
+    instructions = PromptBuilder().build_context("question?", [])[2]
+    limit = instructions + 500
+    builder = PromptBuilder(max_context_tokens=limit)
     docs = [_doc(str(i), f"file_{i}.py", 0.5) for i in range(20)]
     for d in docs:
         d.chunk_text = "word " * 200  # ~200 tokens per doc
@@ -285,6 +287,6 @@ def test_prompt_builder_respects_token_budget():
     user_msg, used_docs, prompt_tokens = builder.build_context("question?", docs)
 
     assert 0 < len(used_docs) < len(docs)
-    assert prompt_tokens <= 700
+    assert prompt_tokens <= limit
     # Documents are consumed in ranked order
     assert [d.id for d in used_docs] == [str(i) for i in range(len(used_docs))]

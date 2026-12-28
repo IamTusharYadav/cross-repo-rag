@@ -7,12 +7,14 @@ from src.core.exceptions import (
     VectorStoreError,
     LLMProviderError,
     IngestionError,
+    OffTopicError,
 )
 
 # Explicit presentation map linking Domain Exceptions -> Web HTTP status codes
 EXCEPTION_HTTP_MAP = {
     RepositoryNotFoundError: 404,
     IngestionError: 422,
+    OffTopicError: 422,
     LLMProviderError: 502,
     BudgetExceededError: 503,
     VectorStoreError: 503,

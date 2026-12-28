@@ -6,7 +6,10 @@ from src.retriever.models import RetrievedDocument
 class LLMReasoningOutput(BaseModel):
     """The strict JSON schema enforced on the LLM output."""
 
-    answer: str = Field(description="Clear architectural solution markdown.")
+    conditions: List[str] = Field(
+        description="Every check, status, limit or setting in the code that changes the answer."
+    )
+    answer: str = Field(description="The answer in Markdown, including those conditions.")
     supporting_symbols: List[str] = Field(
         description="Symbols (functions, classes) explicitly discussed."
     )

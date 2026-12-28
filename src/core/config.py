@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # Includes the model's hidden reasoning tokens, so leave room above the length
     # of the answer itself.
     LLM_MAX_OUTPUT_TOKENS: int = 2500
+    # Room for the instructions, the question and the code found for it.
+    LLM_MAX_PROMPT_TOKENS: int = 6000
 
     # Model Configurations
     # Production dense model: code-specific, won the A/B vs bge-base

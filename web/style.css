@@ -164,7 +164,7 @@ details .source { animation: none; }
 .figure { display: flex; align-items: end; gap: 32px; margin-top: 40px; }
 .figure b { font-size: clamp(6.5rem, 21vw, 19rem); font-weight: 700; line-height: .78; letter-spacing: -.06em; }
 .figure span { max-width: 17em; font-size: 1.375rem; line-height: 1.35; }
-#accuracy dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px; margin-top: 80px; }
+#accuracy dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 48px; margin-top: 80px; }
 #accuracy dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding-top: 16px; border-top: 1px solid #4B5361; }
 #accuracy dd { font-size: 3rem; font-weight: 650; line-height: 1.2; letter-spacing: -.02em; }
 #accuracy dt { color: #C3C9D2; }

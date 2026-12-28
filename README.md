@@ -22,17 +22,22 @@ backend code that handles it, and writes the answer from the code on both sides.
 
 ## Results
 
-Ten plain-words questions, each needing code from **both** repositories. A question passes only if the AI is
-given **every** piece of code it needs.
+Fourteen plain-words questions that were not used while building the app, each with the facts a right answer must
+state, written from Saleor's source beforehand:
 
-| Search | Questions with all the code |
+| Measure | Result |
 |:--|--:|
-| Hybrid search in both repositories (dense + BM25) | 0/10 |
-| **Pick the operation, then follow it across** ⭐ | **7/10** |
+| Facts stated (most are conditions or exceptions) | **33/37** |
+| Answers that state every fact | **11/14** |
+| Questions where the AI got all the code it needs | **13/14** |
+| Off-topic questions and prompt tricks declined | **7/7** |
 
-The pass mark (7) and the questions were fixed before anything was indexed, and the ten were run once on a frozen
-version. It is a small test that checks the code found, not the wording of the answer. Every question, miss and
-limit is in [`eval/saleor_report.md`](eval/saleor_report.md).
+One fact was contradicted. Citations are checked without AI; the facts are marked by a different model from the one that
+answers. It is a small test with an imperfect grader. Every question, miss and limit is in
+[`eval/saleor_report.md`](eval/saleor_report.md).
+
+**Guardrails.** Off-topic questions are turned away before an answer is paid for. A file or name that isn't in the code
+the AI read puts a warning on the answer. Each visitor gets 10 questions a minute and 60 a day, inside a daily spending cap.
 
 **Why ordinary search fails here.** People say "delete one size of a product"; the code says
 `productVariantDelete`. The operation name is the one thing both repositories share, so a small AI call picks it from
@@ -131,7 +136,7 @@ curl -s https://api.tusharyadav.dev/query -H 'content-type: application/json' \
 **Reproduce the benchmark:**
 
 ```bash
-python eval/run_saleor.py data test   # needs a local index (QDRANT_URL unset)
+python eval/run_saleor.py data holdout   # needs a local index (QDRANT_URL unset) and BEDROCK_API_KEY
 pytest -q                      # Python tests
 node --test web/text.test.mjs  # website tests
 ```

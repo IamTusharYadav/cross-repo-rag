@@ -1,5 +1,5 @@
 {
- "note": "Written from the source before any indexing or search. Each entry in \"needs\" is one piece the AI must be given; any alternative inside it will do. A piece counts only if the text the AI receives contains it.",
+ "note": "Written from the source. \"needs\": pieces of code the AI must be given; any alternative inside an entry will do, and it counts only if the text the AI receives contains it. \"facts\": what a right answer must say; \"condition\" marks a limit or an exception. The holdout questions were written before the search and prompt were changed, and are run once at the end. T1-T10 were the earlier test and are now used for practice.",
  "commits": {
   "saleor": "30e96205b5ec2045a8f298aea62f831a296eecfe",
   "saleor-dashboard": "8c99bf172c21abf86785fa2b9e5829d0deef21ba"
@@ -7,7 +7,7 @@
  "questions": [
   {
    "id": "T1",
-   "set": "test",
+   "set": "practice",
    "question": "What happens when staff cancel an order, and does the reserved stock go back?",
    "needs": [
     [
@@ -32,11 +32,25 @@
       "contains": "def cancel_order("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The order's status becomes cancelled and the reserved (allocated) stock of its unfulfilled items is released.",
+     "condition": false
+    },
+    {
+     "fact": "An order can't be cancelled while it has active fulfillments, or if it is already cancelled, a draft or expired.",
+     "condition": true
+    },
+    {
+     "fact": "Gift cards bought with the order are deactivated.",
+     "condition": false
+    }
    ]
   },
   {
    "id": "T2",
-   "set": "test",
+   "set": "practice",
    "question": "When someone fulfills an order without enough stock, why does a warning appear, and can they continue anyway?",
    "needs": [
     [
@@ -51,11 +65,25 @@
       "contains": "allow_stock_to_be_exceeded = cleaned_input.get("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The backend rejects the fulfillment with an insufficient stock error, and the dashboard shows the stock exceeded dialog.",
+     "condition": false
+    },
+    {
+     "fact": "Staff can continue: confirming sends the request again with allowStockToBeExceeded set to true.",
+     "condition": false
+    },
+    {
+     "fact": "The dialog appears only when every error returned is an insufficient stock error.",
+     "condition": true
+    }
    ]
   },
   {
    "id": "T3",
-   "set": "test",
+   "set": "practice",
    "question": "If I delete a product that is still in a draft order, what happens to that order?",
    "needs": [
     [
@@ -74,11 +102,25 @@
       "contains": "order_line_product_removed_event("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The product's lines are removed from the draft order.",
+     "condition": false
+    },
+    {
+     "fact": "An event recording the removed product is added to the order, or the order's prices are recalculated.",
+     "condition": false
+    },
+    {
+     "fact": "Only draft orders lose their lines.",
+     "condition": true
+    }
    ]
   },
   {
    "id": "T4",
-   "set": "test",
+   "set": "practice",
    "question": "Why can't I publish a product in a sales channel when it has no category?",
    "needs": [
     [
@@ -97,11 +139,21 @@
       "contains": "def validate_product_without_category("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The backend refuses with an error saying a category must be selected to be able to publish.",
+     "condition": false
+    },
+    {
+     "fact": "The check also applies when the product is made available for purchase, not only when it is published.",
+     "condition": true
+    }
    ]
   },
   {
    "id": "T5",
-   "set": "test",
+   "set": "practice",
    "question": "What does marking an order as paid do, and why does it fail without a billing address?",
    "needs": [
     [
@@ -120,11 +172,25 @@
       "contains": "def clean_billing_address("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "It records the order as paid manually, without charging the customer through a payment provider.",
+     "condition": false
+    },
+    {
+     "fact": "Without a billing address the backend returns an error, because the billing address is required to mark the order as paid.",
+     "condition": false
+    },
+    {
+     "fact": "The channel's setting decides whether a payment or a transaction is created.",
+     "condition": true
+    }
    ]
   },
   {
    "id": "T6",
-   "set": "test",
+   "set": "practice",
    "question": "Can staff grant a refund bigger than what the customer was charged?",
    "needs": [
     [
@@ -143,11 +209,21 @@
       "contains": "Amount cannot be greater than the charged amount"
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "If a transaction is given, an amount above what that transaction was charged is rejected with an error.",
+     "condition": false
+    },
+    {
+     "fact": "The limit is only checked when a transaction is given; without one there is no such check here.",
+     "condition": true
+    }
    ]
   },
   {
    "id": "T7",
-   "set": "test",
+   "set": "practice",
    "question": "How does exporting products to a file work, and what creates the finished file?",
    "needs": [
     [
@@ -176,11 +252,25 @@
       "contains": "def export_products_task("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The dashboard sends an export request, and the backend creates an export file record and starts a background task.",
+     "condition": false
+    },
+    {
+     "fact": "The background task export_products_task, through export_products, writes the file.",
+     "condition": false
+    },
+    {
+     "fact": "When it is done, a notification with a download link is sent.",
+     "condition": false
+    }
    ]
   },
   {
    "id": "T8",
-   "set": "test",
+   "set": "practice",
    "question": "What gets checked before a draft order becomes a real order?",
    "needs": [
     [
@@ -196,7 +286,7 @@
     [
      {
       "file": "saleor/saleor/graphql/order/mutations/draft_order_complete.py",
-      "contains": "        validate_draft_order(\n"
+      "contains": "validate_draft_order(\n"
      }
     ],
     [
@@ -205,11 +295,29 @@
       "contains": "def validate_draft_order("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The billing address is checked.",
+     "condition": false
+    },
+    {
+     "fact": "The shipping address and shipping method are checked only if the order needs shipping.",
+     "condition": true
+    },
+    {
+     "fact": "The products are checked: that they exist, are published or available for purchase, and are in stock.",
+     "condition": false
+    },
+    {
+     "fact": "It must still be a draft, and completing it fails if taxes or prices can't be calculated.",
+     "condition": true
+    }
    ]
   },
   {
    "id": "T9",
-   "set": "test",
+   "set": "practice",
    "question": "What happens when I add a video link to a product instead of uploading a picture?",
    "needs": [
     [
@@ -228,11 +336,25 @@
       "contains": "media_url"
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The backend looks at the link to find out what kind of media it is.",
+     "condition": false
+    },
+    {
+     "fact": "For a video it stores only the link and its embed details, not a copy of the video.",
+     "condition": false
+    },
+    {
+     "fact": "If the link points to an image, the image is downloaded in the background instead.",
+     "condition": true
+    }
    ]
   },
   {
    "id": "T10",
-   "set": "test",
+   "set": "practice",
    "question": "Is the customer emailed when staff change the tracking number?",
    "needs": [
     [
@@ -251,6 +373,16 @@
       "contains": "notify_customer = input.get("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The customer is emailed only if the notify customer option is chosen.",
+     "condition": true
+    },
+    {
+     "fact": "The tracking number is saved whether or not the customer is notified.",
+     "condition": false
+    }
    ]
   },
   {
@@ -274,6 +406,20 @@
       "contains": "def perform_mutation("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The backend asks the payment provider to void the order's last payment.",
+     "condition": false
+    },
+    {
+     "fact": "Only a payment that can be voided is accepted; otherwise an error is returned.",
+     "condition": true
+    },
+    {
+     "fact": "The void is recorded on the order only once the provider's transaction confirms it.",
+     "condition": true
+    }
    ]
   },
   {
@@ -297,6 +443,20 @@
       "contains": "def perform_mutation("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The variant's lines are removed from draft orders.",
+     "condition": false
+    },
+    {
+     "fact": "An event about the removed variant is recorded on those orders, or their prices are recalculated.",
+     "condition": false
+    },
+    {
+     "fact": "Only draft orders are affected.",
+     "condition": true
+    }
    ]
   },
   {
@@ -320,6 +480,20 @@
       "contains": "def perform_mutation("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "The dashboard sends the moves, each a variant and how far it moved, to the backend.",
+     "condition": false
+    },
+    {
+     "fact": "The backend reorders the product's variants and saves the new sort order.",
+     "condition": false
+    },
+    {
+     "fact": "It fails if a variant doesn't belong to that product.",
+     "condition": true
+    }
    ]
   },
   {
@@ -343,6 +517,16 @@
       "contains": "def "
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "No: discounts can be added only while the order is a draft or unconfirmed.",
+     "condition": true
+    },
+    {
+     "fact": "A fixed discount can't be higher than the order total, and a percentage can't be above 100.",
+     "condition": true
+    }
    ]
   },
   {
@@ -366,6 +550,20 @@
       "contains": "def perform_mutation("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "Only a fulfillment waiting for approval can be approved.",
+     "condition": true
+    },
+    {
+     "fact": "It is blocked with an error when the order isn't fully paid, unless the shop setting allows fulfilling unpaid orders.",
+     "condition": true
+    },
+    {
+     "fact": "It can also fail when there isn't enough stock.",
+     "condition": true
+    }
    ]
   },
   {
@@ -389,6 +587,490 @@
       "contains": "def perform_mutation("
      }
     ]
+   ],
+   "facts": [
+    {
+     "fact": "Staff capture the payment from the order page by entering an amount, and the backend asks the payment provider to capture it.",
+     "condition": false
+    },
+    {
+     "fact": "The amount must be greater than zero.",
+     "condition": true
+    },
+    {
+     "fact": "The payment must be one that can be captured.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H1",
+   "set": "holdout",
+   "question": "What happens when staff confirm a new order, and is the customer charged at that point?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/views/OrderDetails/OrderDetails.tsx",
+      "contains": "useOrderConfirmMutation({"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_confirm.py",
+      "contains": "gateway.capture(payment"
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "Only an unconfirmed order that contains products can be confirmed.",
+     "condition": true
+    },
+    {
+     "fact": "The customer is charged at this point only if there is an authorized payment that can be captured.",
+     "condition": true
+    },
+    {
+     "fact": "A confirmation email is sent or the order is recorded as confirmed.",
+     "condition": false
+    }
+   ]
+  },
+  {
+   "id": "H2",
+   "set": "holdout",
+   "question": "If staff cancel a shipment that has already been fulfilled, do the items go back into stock?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderFulfillmentCancelMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderFulfillmentCancelDialog/OrderFulfillmentCancelDialog.tsx",
+      "contains": "onConfirm"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/fulfillment_cancel.py",
+      "contains": "def validate_fulfillment("
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "Yes: the items are restocked in the warehouse that staff choose.",
+     "condition": false
+    },
+    {
+     "fact": "A warehouse is required unless the fulfillment is still waiting for approval.",
+     "condition": true
+    },
+    {
+     "fact": "It is refused if the order has gift card lines.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H3",
+   "set": "holdout",
+   "question": "Why would generating an invoice for an order fail?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useInvoiceRequestMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderInvoiceList/OrderInvoiceList.tsx",
+      "contains": "onInvoiceGenerate"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/invoice/mutations/invoice_request.py",
+      "contains": "def clean_order("
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "Draft, unconfirmed and expired orders can't have an invoice.",
+     "condition": true
+    },
+    {
+     "fact": "The order needs a billing address.",
+     "condition": true
+    },
+    {
+     "fact": "An app or plugin that handles invoice requests must be set up.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H4",
+   "set": "holdout",
+   "question": "What has to be in place before staff can email an invoice to a customer?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useInvoiceEmailSendMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderInvoiceEmailSendDialog/OrderInvoiceEmailSendDialog.tsx",
+      "contains": "onSend"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/invoice/mutations/invoice_send_notification.py",
+      "contains": "def clean_instance("
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "The invoice must have been generated successfully.",
+     "condition": true
+    },
+    {
+     "fact": "The invoice needs a URL and an invoice number.",
+     "condition": true
+    },
+    {
+     "fact": "The order needs a customer email address.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H5",
+   "set": "holdout",
+   "question": "Can staff change the delivery method after a customer's order has been confirmed?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderShippingMethodUpdateMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderShippingMethodEditDialog/OrderShippingMethodEditDialog.tsx",
+      "contains": "onSubmit"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/utils.py",
+      "contains": "Only draft and unconfirmed orders can be edited."
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "No: the delivery method can be changed only while the order is a draft or unconfirmed.",
+     "condition": true
+    },
+    {
+     "fact": "The backend returns an error saying only draft and unconfirmed orders can be edited.",
+     "condition": false
+    }
+   ]
+  },
+  {
+   "id": "H6",
+   "set": "holdout",
+   "question": "Is there a limit to the discount staff can give on a single item in an order?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/products/components/OrderDiscountProviders/OrderLineDiscountProvider.tsx",
+      "contains": "useOrderLineDiscountUpdateMutation({"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_discount_common.py",
+      "contains": "def validate_order_discount_input("
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "A fixed discount can't be higher than the item's undiscounted unit price.",
+     "condition": true
+    },
+    {
+     "fact": "A percentage discount can't be higher than 100.",
+     "condition": true
+    },
+    {
+     "fact": "The order must be a draft or unconfirmed.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H7",
+   "set": "holdout",
+   "question": "What can stop staff from changing the quantity of an item in an order?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderLineUpdateMutation({"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_line_update.py",
+      "contains": "Order line marked as gift can't be edited."
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "The quantity must be greater than zero.",
+     "condition": true
+    },
+    {
+     "fact": "Items marked as gifts can't be edited.",
+     "condition": true
+    },
+    {
+     "fact": "It fails if there isn't enough stock.",
+     "condition": true
+    },
+    {
+     "fact": "The order must be a draft or unconfirmed.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H8",
+   "set": "holdout",
+   "question": "Can I delete several draft orders at once if one of them already has a payment?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/views/OrderDraftList/useBulkDeletion.ts",
+      "contains": "useOrderDraftBulkCancelMutation({"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/bulk_mutations/draft_orders.py",
+      "contains": "Cannot delete order with payments or transactions attached to it."
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "A draft order with payments or transactions attached can't be deleted, and the backend returns an error for it.",
+     "condition": true
+    },
+    {
+     "fact": "Only draft orders can be deleted this way.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H9",
+   "set": "holdout",
+   "question": "When a customer sends items back, can staff refund them at the same time, and how much?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/views/OrderReturn/OrderReturn.tsx",
+      "contains": "useFulfillmentReturnProductsMutation({"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/fulfillment_return_products.py",
+      "contains": "def clean_input("
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "Yes: staff can choose to refund while recording the return.",
+     "condition": false
+    },
+    {
+     "fact": "A refund needs a payment that can be refunded.",
+     "condition": true
+    },
+    {
+     "fact": "The amount can't be more than what was captured for that payment.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H10",
+   "set": "holdout",
+   "question": "Can I use any picture I like for one size of a product?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/products/views/ProductVariant/ProductVariant.tsx",
+      "contains": "useVariantMediaAssignMutation({}"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/product/mutations/product_variant/variant_media_assign.py",
+      "contains": "This media doesn't belong to that product."
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "No: the picture must already belong to that product.",
+     "condition": true
+    },
+    {
+     "fact": "A picture already assigned to that variant can't be assigned again.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H11",
+   "set": "holdout",
+   "question": "What does the backend check and record when staff refund an order's payment?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/views/OrderRefund/OrderRefund.tsx",
+      "contains": "useOrderRefundMutation({"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_refund.py",
+      "contains": "order.fulfillments.create("
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "The amount must be greater than zero.",
+     "condition": true
+    },
+    {
+     "fact": "The payment must be refundable, and orders with gift card lines can't be refunded.",
+     "condition": true
+    },
+    {
+     "fact": "A fulfillment with the refunded status and the refunded amount is created on the order.",
+     "condition": false
+    }
+   ]
+  },
+  {
+   "id": "H12",
+   "set": "holdout",
+   "question": "If staff edit a note on an order, is the original note lost?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderNoteUpdateMutation({"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_note_update.py",
+      "contains": "events.order_note_updated_event("
+     },
+     {
+      "file": "saleor/saleor/order/events.py",
+      "contains": "def order_note_updated_event("
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "No: a new event with the updated text is added, linked to the original note, which stays stored.",
+     "condition": false
+    },
+    {
+     "fact": "An empty note is rejected.",
+     "condition": true
+    }
+   ]
+  },
+  {
+   "id": "H13",
+   "set": "holdout",
+   "question": "What happens if staff try to capture more than was authorised on a transaction?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderTransactionRequestActionMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderTransactionActionDialog/OrderTransactionActionDialog.tsx",
+      "contains": "onSubmit"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/payment/mutations/transaction/transaction_request_action.py",
+      "contains": "request_charge_action("
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "The amount is lowered to the authorized amount instead of being rejected.",
+     "condition": true
+    },
+    {
+     "fact": "If no amount is given, the full authorized amount is used.",
+     "condition": false
+    }
+   ]
+  },
+  {
+   "id": "H14",
+   "set": "holdout",
+   "question": "If I change the email address on an order, does the order move to another customer?",
+   "needs": [
+    [
+     {
+      "file": "saleor-dashboard/src/orders/containers/OrderOperations.tsx",
+      "contains": "useOrderUpdateMutation({"
+     },
+     {
+      "file": "saleor-dashboard/src/orders/components/OrderCustomerEditDialog/OrderCustomerEditDialog.tsx",
+      "contains": "onChange"
+     }
+    ],
+    [
+     {
+      "file": "saleor/saleor/graphql/order/mutations/order_update.py",
+      "contains": "if email := cleaned_input.get(\"user_email\""
+     }
+    ]
+   ],
+   "facts": [
+    {
+     "fact": "If the new email belongs to an active customer account, the order is linked to that customer.",
+     "condition": true
+    },
+    {
+     "fact": "If no active account has that email, the order is no longer linked to any customer.",
+     "condition": true
+    }
    ]
   }
  ]
