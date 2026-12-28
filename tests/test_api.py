@@ -8,12 +8,13 @@ from fastapi.testclient import TestClient
 
 from src import main
 from src.core.exceptions import BudgetExceededError, OffTopicError
+from src.core.saved_answers import SavedAnswers
 from src.generation.models import GenerationResult
 
 
 @pytest.fixture
-def client():
-    main.answer_cache.clear()
+def client(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "saved_answers", SavedAnswers(tmp_path / "saved.db"))
     main.limiter.reset()
     return TestClient(main.app)
 
@@ -94,11 +95,11 @@ def test_a_repeated_question_is_answered_without_paying_again(client, monkeypatc
     )
     monkeypatch.setattr(main, "generator_service", SimpleNamespace(generate=generate))
 
-    ask = [client.post("/query", json={"query": q}) for q in ("same?", "same?", " same? ")]
+    ask = [client.post("/query", json={"query": q}) for q in ("same?", "same?", " Same ")]
 
     assert [response.status_code for response in ask] == [503, 200, 200]
     assert calls == ["same?", "same?"]
-    assert ask[1].json() == ask[2].json()
+    assert ask[2].json() == {**ask[1].json(), "query": "Same"}
 
 
 @pytest.mark.parametrize("path", ["/query", "/retrieve"])

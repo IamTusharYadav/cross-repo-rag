@@ -89,6 +89,9 @@ class Settings(BaseSettings):
     DATA_DIR: Path = Field(default=PROJECT_ROOT / "data")
     DB_PATH: Path = Field(default=PROJECT_ROOT / "data" / "ingestion_state.db")
     BUDGET_DB_PATH: Path = Field(default=PROJECT_ROOT / "data" / "llm_budget.db")
+    SAVED_ANSWERS_DB_PATH: Path = Field(
+        default=PROJECT_ROOT / "data" / "saved_answers.db"
+    )
 
     # Pydantic configuration configuration
     model_config = SettingsConfigDict(
