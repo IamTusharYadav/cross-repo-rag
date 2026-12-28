@@ -7,7 +7,7 @@ from typing import List, Optional
 from fastapi import FastAPI, HTTPException, status, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -131,10 +131,18 @@ limiter = Limiter(key_func=_client_ip)
 app.state.limiter = limiter
 
 
+# A few hundred answers use up the daily AI budget, so one visitor can't have them all.
+QUESTIONS_PER_DAY = 60
+
+
 async def _rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    if exc.limit.limit.GRANULARITY.name == "day":
+        message = "You've reached today's limit of questions. Come back tomorrow."
+    else:
+        message = "That's a lot of questions at once. Wait a minute and try again."
     return JSONResponse(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        content={"detail": "Rate limit exceeded. Please slow down and retry shortly."},
+        content={"error": {"code": "RAG_TOO_MANY_QUESTIONS", "message": message}},
     )
 
 
@@ -146,8 +154,15 @@ class QueryRequest(BaseModel):
     query: str = Field(
         ...,
         max_length=1000,
-        description="The cross-library developer prompt or technical question.",
+        description="A question about the indexed projects.",
     )
+
+    @field_validator("query")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("The question is empty.")
+        return value
 
 
 class IntegratedRAGPayload(BaseModel):
@@ -193,7 +208,7 @@ async def service_health_check():
 
 
 @app.post("/query", response_model=IntegratedRAGPayload, status_code=status.HTTP_200_OK)
-@limiter.limit("10/minute")
+@limiter.limit(f"10/minute;{QUESTIONS_PER_DAY}/day")
 async def process_codebase_query(request: Request, payload: QueryRequest):
     """
     Executes an end-to-end multi-repository code search, builds context within the token budget,
@@ -291,7 +306,7 @@ class RetrievalPayload(BaseModel):
 
 
 @app.post("/retrieve", response_model=RetrievalPayload, status_code=status.HTTP_200_OK)
-@limiter.limit("30/minute")
+@limiter.limit(f"30/minute;{QUESTIONS_PER_DAY * 3}/day")
 async def retrieve_context(request: Request, payload: QueryRequest):
     """Retrieval-only: returns ranked code chunks without writing an answer.
 

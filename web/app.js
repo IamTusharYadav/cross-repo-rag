@@ -61,7 +61,7 @@ function showMatches(docs, waiting) {
   const files = new Set(docs.map((doc) => doc.file_path)).size;
   const found = docs.length ? `Found ${docs.length} pieces of code in ${files} files` : "Nothing matched";
   const middle = waiting
-    ? `<div class="wait"><h2>${found}</h2><p>Reading them and writing your answer. This usually takes 5 to 10 seconds.</p>
+    ? `<div class="wait"><h2>${found}</h2><p>Reading them and writing your answer. This usually takes about 10 seconds.</p>
        <div class="meet"><i class="saleor-dashboard"></i><i class="saleor"></i></div></div>`
     : `<h2>${found}</h2>${docs.length ? "" : "<p>Try naming the action you have in mind, such as refunding an order.</p>"}`;
   const rest = waiting ? [] : docs.filter((doc) => !used.includes(doc));

@@ -1,11 +1,15 @@
+import logging
 import time
 from abc import ABC, abstractmethod
 from typing import List
 
 from src.core.llm import LLMCascade
 from src.retriever.models import RetrievedDocument
+from src.generation.grounding import ungrounded
 from src.generation.models import LLMReasoningOutput, GenerationResult
 from src.generation.prompt_builder import PromptBuilder
+
+logger = logging.getLogger(__name__)
 
 # Pydantic omits additionalProperties, which Bedrock requires.
 RESPONSE_FORMAT = {
@@ -33,7 +37,7 @@ class LLMGenerator(BaseGenerator):
 
     def __init__(self):
         self.llm = LLMCascade()
-        self.prompt_builder = PromptBuilder(max_context_tokens=4000)
+        self.prompt_builder = PromptBuilder()
 
     def generate(
         self, query: str, documents: List[RetrievedDocument]
@@ -55,6 +59,13 @@ class LLMGenerator(BaseGenerator):
         structured, model_name = self.llm.complete(
             messages, RESPONSE_FORMAT, lambda raw: LLMReasoningOutput(**raw)
         )
+
+        made_up = ungrounded(structured.answer, query, used_docs)
+        if made_up:
+            logger.warning("Answer names %d things that are not in its code", len(made_up))
+            structured.limitations.append(
+                f"The answer mentions {', '.join(made_up)}, which is not in the code it was given. Check that part yourself."
+            )
 
         return GenerationResult(
             answer=structured.answer,

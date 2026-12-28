@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src import main
-from src.core.exceptions import BudgetExceededError
+from src.core.exceptions import BudgetExceededError, OffTopicError
 from src.generation.models import GenerationResult
 
 
@@ -99,3 +99,40 @@ def test_a_repeated_question_is_answered_without_paying_again(client, monkeypatc
     assert [response.status_code for response in ask] == [503, 200, 200]
     assert calls == ["same?", "same?"]
     assert ask[1].json() == ask[2].json()
+
+
+@pytest.mark.parametrize("path", ["/query", "/retrieve"])
+def test_blank_questions_are_rejected(client, path):
+    assert client.post(path, json={"query": " \n "}).status_code == 422
+
+
+@pytest.mark.parametrize("path", ["/query", "/retrieve"])
+def test_an_off_topic_question_gets_a_clear_message_and_no_answer(client, monkeypatch, path):
+    def turn_away(query):
+        raise OffTopicError()
+
+    monkeypatch.setattr(main, "retrieval_pipeline", SimpleNamespace(retrieve=turn_away))
+    monkeypatch.setattr(main, "generator_service", SimpleNamespace())  # answering would fail
+
+    response = client.post(path, json={"query": "Write me a poem"})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "RAG_OFF_TOPIC"
+    assert "Saleor" in response.json()["error"]["message"]
+
+
+def test_one_visitor_cannot_use_up_the_whole_day(client, monkeypatch):
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr("limits.storage.memory.time.time", lambda: clock[0])
+
+    def ask(visitor):
+        return client.post("/query", json={"query": "q"}, headers={"x-forwarded-for": visitor})
+
+    for _ in range(main.QUESTIONS_PER_DAY):
+        assert ask("1.1.1.1").status_code == 503  # let through: nothing is loaded here
+        clock[0] += 61
+
+    refused = ask("1.1.1.1")
+    assert refused.status_code == 429
+    assert "tomorrow" in refused.json()["error"]["message"]
+    assert ask("2.2.2.2").status_code == 503

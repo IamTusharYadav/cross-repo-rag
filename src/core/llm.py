@@ -19,7 +19,8 @@ class LLMCascade:
     bypassed.
     """
 
-    def __init__(self):
+    def __init__(self, models: Optional[List[Tuple[str, str, float, float]]] = None):
+        self.models = models  # None: settings.LLM_CASCADE
         self.host = f"https://bedrock-mantle.{settings.BEDROCK_REGION}.api.aws"
         # No SDK retries: they sleep on a 429 before the next model gets a turn.
         # Two timeouts must fit inside the dashboard's 90 s wait.
@@ -60,7 +61,7 @@ class LLMCascade:
         # safe direction for a reservation.
         prompt_estimate = sum(len(m["content"]) for m in messages) // 3
 
-        for model, path, usd_in, usd_out in settings.LLM_CASCADE:
+        for model, path, usd_in, usd_out in self.models or settings.LLM_CASCADE:
             name = f"Bedrock/{model}"
 
             def cost(tokens_in: int, tokens_out: int) -> float:
