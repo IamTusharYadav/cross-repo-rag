@@ -174,7 +174,7 @@ details .source { animation: none; }
 .bars { margin-top: 24px; }
 .bars li { position: relative; display: flex; justify-content: space-between; align-items: center; min-height: 52px; margin-top: 8px; padding: 8px 16px; border-radius: 4px; background: linear-gradient(90deg, #343A44 calc(var(--v) * var(--grow) * 100%), #1F242B 0); font-variant-numeric: tabular-nums; }
 .bars .live { background: linear-gradient(90deg, #fff calc(var(--v) * var(--grow) * 100%), #1F242B 0); font-weight: 650; }
-.bars .live span { color: #fff; mix-blend-mode: difference; }
+.bars .live span, .bars .live b { color: #fff; mix-blend-mode: difference; }
 .note { margin-top: 24px; color: #C3C9D2; }
 
 #accuracy a:focus-visible { outline-color: #fff; }
