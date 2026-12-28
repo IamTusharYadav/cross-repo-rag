@@ -64,8 +64,8 @@ async def lifespan(app: FastAPI):
 
             reranker_strategy = RerankerStrategy(settings.RERANKER_STRATEGY)
             # LINKED follows GraphQL operations between the dashboard and the backend:
-            # 7 of 10 two-project questions got every file they need, against 0 of 10
-            # for REPOSITORY (eval/saleor_report.md). Reranker stays env-driven.
+            # 13 of 14 unseen two-project questions got all their code
+            # (eval/saleor_report.md). Reranker stays env-driven.
             production_config = RetrievalConfig(
                 search_strategy=SearchStrategy.HYBRID,
                 expansion_strategy=ExpansionStrategy.LINKED,

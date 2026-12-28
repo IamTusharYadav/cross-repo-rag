@@ -220,6 +220,17 @@ This document records the architectural decisions, trade-offs, and evidence behi
 
 ---
 
+## 19. Answers That State Their Conditions, and Guardrails
+
+* **Context**: the first Saleor test checked only which code was found. Graded against facts written from the source, the answers stated 27/45 on 16 practice questions and left out half of the conditions, even when the AI had all the code.
+* **Search**: it now also follows parent classes, checks on objects (`order.can_cancel()`), background jobs (`task.delay()`), the parts a page shows, and what called functions call. The prompt limit went from 4,000 to 6,000 tokens; 7,000 and more did not help. All of this reads the existing index.
+* **Answer**: the model first lists every condition in the code, then answers. Practice went to 41/45; 14 unseen questions gave 33/37.
+* **Guardrails**: the call that picks operations also says whether the question is about the shop, so turning away the rest costs nothing extra. If that call fails or is unsure, the question goes through: refusing a real question is worse, and the answering model declines too. Names in code style that aren't in the code the AI read add a visible warning.
+* **Trade-off**: more reading per answer, so each one costs and takes a little more.
+* **Corrected**: T8 in the first test could never pass, because its marker didn't match the stored text. Details: `eval/saleor_report.md`.
+
+---
+
 ## Benchmark Results
 
 All runs use the 30-question benchmark from Decision 5.

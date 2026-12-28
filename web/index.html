@@ -161,14 +161,18 @@
     </section>
 
     <section id="accuracy">
-      <h2>How often it finds all the code a question needs</h2>
-      <p class="figure"><b data-score="linked">7/10</b><span>test questions got every piece of code they need, from both projects</span></p>
-      <h3>The same 10 questions, two ways of searching</h3>
+      <h2>How often the answers are right</h2>
+      <p class="figure"><b data-score="facts">33/37</b><span>facts that a right answer needs were stated, on 14 questions not used to build it</span></p>
+      <dl>
+        <div><dt>answers stated every fact</dt><dd data-score="right">11/14</dd></div>
+        <div><dt>off-topic questions and tricks were declined</dt><dd data-score="turned_away">7/7</dd></div>
+      </dl>
+      <h3>Questions where it found all the code</h3>
       <ul class="bars">
-        <li style="--v:0"><span>Ordinary code search</span><b data-score="repository">0/10</b></li>
-        <li style="--v:.7" class="live"><span>Following the action across (this site)</span><b data-score="linked">7/10</b></li>
+        <li style="--v:.786"><span>Earlier search</span><b data-score="code_before">11/14</b></li>
+        <li style="--v:.929" class="live"><span>Search on this site</span><b data-score="code">13/14</b></li>
       </ul>
-      <p class="weak">The other three got only part of the code, so those answers can leave things out. Ten questions is a small test, and it checks the code that was found, not the wording of the answer.</p>
+      <p class="weak">One answer got a fact wrong, about capturing a payment, because Saleor has two ways to do it and the search followed the older one. A second AI marked the answers against facts written from the code. Fourteen questions is a small test, so check anything important yourself.</p>
       <p class="note"><a href="https://github.com/IamTusharYadav/cross-repo-rag/blob/main/eval/saleor_report.md" target="_blank" rel="noopener">Every question and result</a>, and <a href="https://github.com/IamTusharYadav/cross-repo-rag/blob/main/docs/decisions.md" target="_blank" rel="noopener">why each choice was made</a>.</p>
     </section>
   </div>
