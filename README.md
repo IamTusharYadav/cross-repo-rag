@@ -36,6 +36,12 @@ One fact was contradicted. Citations are checked without AI; the facts are marke
 answers. It is a small test with an imperfect grader. Every question, miss and limit is in
 [`eval/saleor_report.md`](eval/saleor_report.md).
 
+**Linking the repositories is what made it work.** On ten earlier two-repository questions, ordinary hybrid search found
+all the code needed for 0 of 10. Following the shared operation found it for 7 of 10 ([that test](https://github.com/IamTusharYadav/cross-repo-rag/blob/cbcf70c/eval/saleor_report.md)).
+
+**Speed and cost.** A new answer takes about 7 seconds (median of 14 questions on the live site, 5 to 12) and costs about
+$0.0016 in AI calls (average of 6). A repeat question comes back in under a second. Measured on 28 December 2026.
+
 **Guardrails.** Off-topic questions are turned away before an answer is paid for. A file or name that isn't in the code
 the AI read puts a warning on the answer. Each visitor gets 10 questions a minute and 60 a day, inside a daily spending cap.
 
@@ -97,11 +103,15 @@ FastEmbed BM25 · Amazon Bedrock · Docker Compose · Caddy.
   re-embed-everything on each run.
 - **Code-specific embeddings, chosen by A/B.** `st-codesearch-distilroberta-base` beat
   general-purpose `bge-base-en-v1.5` by **+19% MRR** on the first corpus *and* runs faster (it's distilled).
+- **Features dropped on evidence.** On the first corpus a cross-encoder reranker took 12.4 s instead of 0.2 s (P95) and
+  lowered MRR from 0.445 to 0.404, so it is off. Asking an AI to split each question didn't pay off either.
 - **Two languages, one link.** TypeScript is split with tree-sitter and Python with `ast`. A component that calls
   `useOrderCancelMutation` and the class behind `order_cancel = OrderCancel.Field()` both carry `orderCancel`.
 - **Grounded, structured output.** The model must answer only from retrieved context
   and returns `{ answer, supporting_symbols, limitations }`; a second
   Bedrock model takes over if the first fails, and calls stop at a daily budget.
+- **Tested and deployed automatically.** 120 tests (110 Python, 10 website) run on every push, and `main` deploys only if
+  they pass.
 
 ---
 

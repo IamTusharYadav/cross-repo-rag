@@ -213,7 +213,7 @@ This document records the architectural decisions, trade-offs, and evidence behi
 * **Context**: FastAPI and the Qdrant client never mention each other: no imports, no docs pages, no issues. Decision 14 had already traced the poor two-repository results to that. The answers people wanted were in neither repository.
 * **Decision**: index one product that lives in two repositories, Saleor's dashboard (TypeScript) and backend (Python). They meet at GraphQL: the dashboard sends `orderCancel`, and the backend maps `order_cancel` to the class `OrderCancel`.
 * **How the link is used**: every chunk carries the operations it sends or handles. A small AI call picks at most two operations for the question from those both sides know. The code tied to them comes first, then the functions that code calls, then ordinary hybrid search in each repository. If the AI call fails, search carries on without it.
-* **Result**: 7 of 10 two-repository questions got every piece of code they need, against 0 of 10 for Decision 15's setup on the same index. The pass mark of 7 was set beforehand. Details and limits: `eval/saleor_report.md`.
+* **Result**: 7 of 10 two-repository questions got every piece of code they need, against 0 of 10 for Decision 15's setup on the same index. The pass mark of 7 was set beforehand. Details and limits: [the report from that test](https://github.com/IamTusharYadav/cross-repo-rag/blob/cbcf70c/eval/saleor_report.md).
 * **What did not work**: following links only from search hits passed 1 of 6 practice questions, because plain words rarely surfaced the right code to start from. Picking the operation first passed 5 of 6.
 * **Fixed on the way**: class chunks held only the `class` line, so fields and permissions were never searchable; and chunk ids used the file's name without its folder, so same-named files overwrote each other.
 * **Trade-off**: about half a second and a fraction of a cent more per question, and only orders, products, stock and payments are covered.
@@ -226,7 +226,7 @@ This document records the architectural decisions, trade-offs, and evidence behi
 * **Search**: it now also follows parent classes, checks on objects (`order.can_cancel()`), background jobs (`task.delay()`), the parts a page shows, and what called functions call. The prompt limit went from 4,000 to 6,000 tokens; 7,000 and more did not help. All of this reads the existing index.
 * **Answer**: the model first lists every condition in the code, then answers. Practice went to 41/45; 14 unseen questions gave 33/37.
 * **Guardrails**: the call that picks operations also says whether the question is about the shop, so turning away the rest costs nothing extra. If that call fails or is unsure, the question goes through: refusing a real question is worse, and the answering model declines too. Names in code style that aren't in the code the AI read add a visible warning.
-* **Trade-off**: more reading per answer, so each one costs and takes a little more.
+* **Trade-off**: more reading per answer, so each one costs and takes a little more. Measured on the live site on 28 December 2026: about 7 seconds (median of 14 new questions, 5 to 12) and $0.0016 (average of 6).
 * **Corrected**: T8 in the first test could never pass, because its marker didn't match the stored text. Details: `eval/saleor_report.md`.
 
 ---

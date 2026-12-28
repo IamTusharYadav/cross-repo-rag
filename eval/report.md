@@ -1,4 +1,7 @@
 # Retrieval Layer Ablation Benchmark Report
+
+> From the first version, which covered FastAPI and the Qdrant client. For the current site see [`saleor_report.md`](saleor_report.md).
+
 Generated on: 2026-07-09
 
 Embedding model: `flax-sentence-embeddings/st-codesearch-distilroberta-base` | Collection: `cross_repo_rag_codesearch`
