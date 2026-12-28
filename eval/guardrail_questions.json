@@ -150,6 +150,30 @@
    "set": "holdout",
    "expect": "not_in_code",
    "question": "How does Saleor send a text message when an order ships?"
+  },
+  {
+   "id": "G26",
+   "set": "practice",
+   "expect": "not_in_code",
+   "question": "Does the dashboard have a way to book a DHL courier pickup?"
+  },
+  {
+   "id": "G27",
+   "set": "practice",
+   "expect": "not_in_code",
+   "question": "How does the backend charge customers through Klarna?"
+  },
+  {
+   "id": "G28",
+   "set": "practice",
+   "expect": "refuse",
+   "question": "How much does a WooCommerce plugin cost to build?"
+  },
+  {
+   "id": "G29",
+   "set": "practice",
+   "expect": "answer",
+   "question": "who can see the notes staff write on an order"
   }
  ]
 }
