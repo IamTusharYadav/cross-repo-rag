@@ -39,6 +39,9 @@ answers. It is a small test with an imperfect grader. Every question, miss and l
 **Guardrails.** Off-topic questions are turned away before an answer is paid for. A file or name that isn't in the code
 the AI read puts a warning on the answer. Each visitor gets 10 questions a minute and 60 a day, inside a daily spending cap.
 
+**Repeat questions are free.** Answers are saved for 30 days, or until the backend code changes, and survive a restart.
+Questions are stored only as a hash.
+
 **Why ordinary search fails here.** People say "delete one size of a product"; the code says
 `productVariantDelete`. The operation name is the one thing both repositories share, so a small AI call picks it from
 the list of shared operations, and the rest is a lookup.

@@ -1,9 +1,10 @@
 import logging
-from functools import lru_cache
-from typing import Any, Dict, List, Tuple
+from threading import Lock
+from typing import Any, Dict, List, Optional, Tuple
 
 from src.core.exceptions import BaseRAGException, OffTopicError
 from src.core.llm import LLMCascade
+from src.core.saved_answers import SavedAnswers
 
 logger = logging.getLogger(__name__)
 
@@ -19,22 +20,34 @@ class OperationPicker:
     Returns [] on any failure, so search carries on without it.
     """
 
-    def __init__(self):
+    def __init__(self, saved: Optional[SavedAnswers] = None):
         self.llm = LLMCascade()
-        # The page searches and answers in two calls: the second must not pay again.
-        self._ask = lru_cache(maxsize=500)(self._ask)
+        self.saved = saved
+        # The page searches and answers at the same moment: the second call waits for the
+        # first one's reply instead of paying again. Sixteen locks, so visitors rarely share one.
+        self._locks = [Lock() for _ in range(16)]
 
     def pick(self, question: str, operations: Tuple[str, ...]) -> List[str]:
         if not operations:
             return []
         try:
-            about_the_shop, chosen = self._ask(question, operations)
+            about_the_shop, chosen = self._ask_once(question, operations)
         except BaseRAGException as e:
             logger.warning(f"Operation picking unavailable, searching without it: {e}")
             return []
         if not about_the_shop and not chosen:
             raise OffTopicError()
         return list(chosen)
+
+    def _ask_once(self, question: str, operations: Tuple[str, ...]) -> Tuple[bool, List[str]]:
+        if not self.saved:
+            return self._ask(question, operations)
+        with self._locks[hash(question) % len(self._locks)]:
+            reply = self.saved.get("pick", question)
+            if reply is None:
+                reply = self._ask(question, operations)
+                self.saved.put("pick", question, reply)
+            return reply
 
     def _ask(self, question: str, operations: Tuple[str, ...]) -> Tuple[bool, Tuple[str, ...]]:
         def parse(raw: Dict[str, Any]) -> Tuple[bool, Tuple[str, ...]]:

@@ -29,6 +29,7 @@ from src.generation.models import GenerationResult
 
 from src.api.errors import register_exception_handlers
 from src.core.config import settings
+from src.core.saved_answers import SavedAnswers
 from src.core.exceptions import BaseRAGException
 from src.core.log_config import setup_logging
 from src.core.timing import log_duration
@@ -85,7 +86,7 @@ async def lifespan(app: FastAPI):
                 vdb_manager=vector_store_manager,
                 embedder=embedder_service,
                 cross_encoder=cross_encoder_service,
-                operation_picker=OperationPicker(),
+                operation_picker=OperationPicker(saved_answers),
                 config=production_config,
             )
 
@@ -177,11 +178,8 @@ class IntegratedRAGPayload(BaseModel):
     prompt_tokens: int
 
 
-# Answers already paid for, shared by all visitors. The index never changes while the
-# API runs, so an answer stays valid until the next deploy.
-# ponytail: in memory for one process, move to SQLite if the API ever runs several.
-answer_cache: dict[str, IntegratedRAGPayload] = {}
-MAX_CACHED_ANSWERS = 500
+# Answers already paid for, shared by all visitors.
+saved_answers = SavedAnswers(settings.SAVED_ANSWERS_DB_PATH)
 
 
 # API Routes
@@ -221,9 +219,9 @@ async def process_codebase_query(request: Request, payload: QueryRequest):
         )
 
     question = payload.query.strip()
-    if question in answer_cache:
-        logger.info("Answered from cache")
-        return answer_cache[question]
+    if saved := saved_answers.get("answer", question):
+        logger.info("Answered from a saved answer")
+        return {**saved, "query": question}
 
     start_total_perf = time.perf_counter()
     # Never log the question itself: visitors may paste private code or details.
@@ -281,9 +279,7 @@ async def process_codebase_query(request: Request, payload: QueryRequest):
             model_name=gen_result.model_name,
             prompt_tokens=gen_result.prompt_tokens,
         )
-        if len(answer_cache) >= MAX_CACHED_ANSWERS:
-            answer_cache.pop(next(iter(answer_cache)))
-        answer_cache[question] = result
+        saved_answers.put("answer", question, result.model_dump(mode="json", exclude={"query"}))
         return result
 
     except BaseRAGException:

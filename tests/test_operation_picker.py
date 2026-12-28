@@ -1,16 +1,20 @@
 """Choosing the operations a question is about must never take search down with it."""
 
+import threading
+import time
+
 import pytest
 
 from src.core.config import settings
 from src.core.exceptions import LLMProviderError, OffTopicError
+from src.core.saved_answers import SavedAnswers
 from src.retriever.operation_picker import OperationPicker
 
 
 @pytest.fixture
 def picker(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "BUDGET_DB_PATH", tmp_path / "budget.db")
-    return OperationPicker()
+    return OperationPicker(SavedAnswers(tmp_path / "saved.db"))
 
 
 def answers(monkeypatch, picker, raw):
@@ -33,6 +37,23 @@ def test_a_repeated_question_is_not_paid_for_twice(picker, monkeypatch):
     asked = answers(monkeypatch, picker, {"about_the_shop": True, "operations": ["orderVoid"]})
     picker.pick("q", ("orderVoid",))
     picker.pick("q", ("orderVoid",))
+    assert len(asked) == 1
+
+
+def test_searching_and_answering_at_the_same_moment_pays_once(picker, monkeypatch):
+    asked = []
+
+    def complete(messages, fmt, parse, **options):
+        asked.append(1)
+        time.sleep(0.2)
+        return parse({"about_the_shop": True, "operations": ["orderVoid"]}), "m"
+
+    monkeypatch.setattr(picker.llm, "complete", complete)
+    threads = [threading.Thread(target=picker.pick, args=("q", ("orderVoid",))) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
     assert len(asked) == 1
 
 
