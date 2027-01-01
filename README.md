@@ -1,12 +1,16 @@
 # Cross-Repository RAG
 
-**Ask what happens when someone clicks a button, and get an answer that follows the code across two repositories.**
+**Ask one question about an app that is split across two repositories, and get one answer from the code of both.**
 
-[Saleor](https://github.com/saleor/saleor) is an open-source online shop. Its staff
-[dashboard](https://github.com/saleor/saleor-dashboard) (TypeScript) and its backend (Python) live in separate
-repositories, so a question like *"If I delete a product that is still in a draft order, what happens to that
-order?"* can't be answered from either one alone. This app indexes both, links every dashboard action to the
-backend code that handles it, and writes the answer from the code on both sides.
+Many applications keep their frontend in one repository and their backend in another. To find out how the whole thing
+works, you trace the code by hand, or ask about each repository separately and join the two answers yourself. Ordinary
+RAG usually finds only part of the code: here, hybrid search found everything needed for 3 of 14 questions. Linking the
+two repositories raised that to 13 of 14.
+
+**The example is [Saleor](https://github.com/saleor/saleor)**, an open-source online shop whose
+[frontend](https://github.com/saleor/saleor-dashboard) (TypeScript) and backend (Python) live in different repositories.
+Ask *"If I delete a product that is still in a draft order, what happens to that order?"* and the app follows the
+request from the frontend into the backend code that handles it, then answers from both.
 
 [![Live Demo](https://img.shields.io/badge/live-crossrepo.tusharyadav.dev-2ea44f?style=flat-square)](https://crossrepo.tusharyadav.dev)
 [![API](https://img.shields.io/badge/API-api.tusharyadav.dev%2Fdocs-blue?style=flat-square)](https://api.tusharyadav.dev/docs)
@@ -30,17 +34,18 @@ state, written from Saleor's source beforehand:
 | Facts stated (most are conditions or exceptions) | **33/37** |
 | Answers that state every fact | **11/14** |
 | Questions where the AI got all the code it needs | **13/14** |
+| The same with ordinary hybrid search | 3/14 |
 | Off-topic questions and prompt tricks declined | **7/7** |
 
 One fact was contradicted. Citations are checked without AI; the facts are marked by a different model from the one that
 answers. It is a small test with an imperfect grader. Every question, miss and limit is in
 [`eval/saleor_report.md`](eval/saleor_report.md).
 
-**Linking the repositories is what made it work.** On ten earlier two-repository questions, ordinary hybrid search found
-all the code needed for 0 of 10. Following the shared operation found it for 7 of 10 ([that test](https://github.com/IamTusharYadav/cross-repo-rag/blob/cbcf70c/eval/saleor_report.md)).
+**Linking the repositories is what made it work.** Both searches used the same index, questions and prompt size. What
+was added is finding the request a question is about, then following it into both repositories and the functions it uses.
 
-**Speed and cost.** A new answer takes about 7 seconds (median of 14 questions on the live site, 5 to 12) and costs about
-$0.0016 in AI calls (average of 6). A repeat question comes back in under a second. Measured on 28 December 2026.
+**Speed and cost.** The live API answers a new question in 5.2 seconds (median of 24 questions, 2.8 to 15.8) and it costs
+about $0.0016 in AI calls (median of the same 24). A repeat question comes back in under a second. Measured on 28 December 2026.
 
 **Guardrails.** Off-topic questions are turned away before an answer is paid for. A file or name that isn't in the code
 the AI read puts a warning on the answer. Each visitor gets 10 questions a minute and 60 a day, inside a daily spending cap.
@@ -51,6 +56,10 @@ Questions are stored only as a hash.
 **Why ordinary search fails here.** People say "delete one size of a product"; the code says
 `productVariantDelete`. The operation name is the one thing both repositories share, so a small AI call picks it from
 the list of shared operations, and the rest is a lookup.
+
+**Using it on other repositories.** The link is a GraphQL operation name, read from TypeScript on one side and Python on
+the other. Another pair needs a name both sides share, such as a REST route, code that reads it, and its own prompt
+wording. Without a shared name there is nothing to follow, which is what happened with the first pair below.
 
 **How it got here.** The first version covered FastAPI and the Qdrant client. Two attempts to fix its two-repository
 questions failed, because neither repository mentions the other: there was nothing to find. That work, including the

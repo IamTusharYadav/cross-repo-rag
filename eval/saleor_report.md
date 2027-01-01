@@ -10,6 +10,7 @@ right answer must state were written from the source code first, 30 of the 37 be
 | `right`: answers that state every fact | **11/14** |
 | `code`: questions where the AI was given all the code it needs | **13/14** |
 | `code_before`: the same, with the search used until 28 December 2026 | 11/14 |
+| `code_hybrid`: the same, with ordinary hybrid search and no links between the repositories | 3/14 |
 | `turned_away`: off-topic questions and prompt tricks declined | **7/7** |
 
 Also: conditions and exceptions stated 27/30, facts contradicted 1, and no answer in the 14 questions or 16 guardrail cases
@@ -74,7 +75,14 @@ Sixteen unseen cases ([`guardrail_questions.json`](guardrail_questions.json)), 1
   answer; a mark without a matching quote counts as "missing".
 - Index: 5,926 pieces of code for orders, products, stock and payments, at the commits listed in the questions file.
 - To repeat it, index the code as the README describes without `QDRANT_URL`, then run
-  `python eval/run_saleor.py data holdout`.
+  `python eval/run_saleor.py data holdout`. For ordinary hybrid search, set `EXPANSION=repository` and run
+  `python eval/run_saleor.py data holdout code`, which makes no AI calls.
+
+## Answer time
+
+Twenty-four other questions, asked once each on the live API on 28 December 2026, none of them saved beforehand: median
+5.2 seconds, from 2.8 to 15.8. That is the time the server took, without the visitor's network. These answers were
+timed, not graded.
 
 ## What it doesn't show
 

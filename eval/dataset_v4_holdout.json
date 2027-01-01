@@ -1,0 +1,70 @@
+[
+  {
+    "id": "H001",
+    "question": "How are WebSocket routes handled?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/routing.py"],
+    "optional_files": [
+      "fastapi/fastapi/websockets.py",
+      "fastapi/docs/en/docs/advanced/websockets.md"
+    ]
+  },
+  {
+    "id": "H002",
+    "question": "Where is jsonable_encoder defined?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/encoders.py"],
+    "optional_files": ["fastapi/fastapi/routing.py"]
+  },
+  {
+    "id": "H003",
+    "question": "How are uploaded files represented and parsed?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/datastructures.py"],
+    "optional_files": [
+      "fastapi/fastapi/params.py",
+      "fastapi/docs/en/docs/tutorial/request-forms.md"
+    ]
+  },
+  {
+    "id": "H004",
+    "question": "How is OAuth2 password-flow security implemented?",
+    "category": "fastapi",
+    "expected_files": ["fastapi/fastapi/security/oauth2.py"],
+    "optional_files": ["fastapi/docs/en/docs/tutorial/security/index.md"]
+  },
+  {
+    "id": "H005",
+    "question": "How does the Qdrant client establish a gRPC connection?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/connection.py"],
+    "optional_files": ["qdrant-client/qdrant_client/qdrant_remote.py"]
+  },
+  {
+    "id": "H006",
+    "question": "How are sparse vectors validated and handled in the local backend?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/local/sparse.py"],
+    "optional_files": ["qdrant-client/qdrant_client/local/distances.py"]
+  },
+  {
+    "id": "H007",
+    "question": "How does fastembed provide automatic embeddings in the client?",
+    "category": "qdrant",
+    "expected_files": ["qdrant-client/qdrant_client/qdrant_fastembed.py"],
+    "optional_files": ["qdrant-client/qdrant_client/qdrant_client.py"]
+  },
+  {
+    "id": "H008",
+    "question": "How can a FastAPI health endpoint check Qdrant availability?",
+    "category": "cross-repo",
+    "expected_files": [
+      "fastapi/fastapi/routing.py",
+      "qdrant-client/qdrant_client/qdrant_client.py"
+    ],
+    "optional_files": [
+      "fastapi/fastapi/applications.py",
+      "qdrant-client/qdrant_client/async_qdrant_client.py"
+    ]
+  }
+]

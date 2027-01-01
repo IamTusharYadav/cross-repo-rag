@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cross-Repo RAG: ask what happens behind a click in Saleor</title>
-<meta name="description" content="Ask what happens when staff click something in Saleor, an open-source online shop. Answers follow the action from the dashboard to the backend, with the code beside them.">
+<title>Cross-Repo RAG: one question, answered from two repositories</title>
+<meta name="description" content="Ask one question about an app split across two repositories and get one answer from the code of both. The example is Saleor, an open-source online shop.">
 <meta name="theme-color" content="#006B60">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
@@ -25,7 +25,7 @@
   </nav>
 
   <h1 id="title" tabindex="-1"><span class="sr">Ask how Saleor's </span><span class="saleor-dashboard">Dashboard</span><span class="sr"> and </span><span class="saleor">Backend</span><span class="sr"> work together</span></h1>
-  <p class="lead">Saleor is an open-source online shop. Ask what happens when its staff click something, and get the answer from the code on both sides.</p>
+  <p class="lead">One question, one answer, from the code of two repositories. The example is Saleor, an open-source online shop with its dashboard in one and its backend in the other.</p>
 
   <form id="ask" role="search">
     <label class="sr" for="question">Your question about Saleor</label>
@@ -169,6 +169,7 @@
       </dl>
       <h3>Questions where it found all the code</h3>
       <ul class="bars">
+        <li style="--v:.214"><span>Ordinary hybrid search</span><b data-score="code_hybrid">3/14</b></li>
         <li style="--v:.786"><span>Earlier search</span><b data-score="code_before">11/14</b></li>
         <li style="--v:.929" class="live"><span>Search on this site</span><b data-score="code">13/14</b></li>
       </ul>

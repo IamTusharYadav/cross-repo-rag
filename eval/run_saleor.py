@@ -14,6 +14,7 @@ and a second model, from another company than the one that answers, marks:
 file index (slow). "code" only checks the code found, without writing answers.
 Costs about $0.004 a question and stays inside the daily budget. Writes every answer and mark
 to logs/eval_<set>_<kind>.json for reading.
+Set EXPANSION=repository to compare with ordinary hybrid search, which follows no links.
 """
 import json
 import os
@@ -123,7 +124,7 @@ def main(database, which, kinds="both", *ids):
         VectorStoreManager(),
         EmbeddingService(),
         operation_picker=OperationPicker(),
-        config=RetrievalConfig(expansion_strategy=ExpansionStrategy.LINKED, reranker_strategy=RerankerStrategy.NONE),
+        config=RetrievalConfig(expansion_strategy=ExpansionStrategy(os.environ.get("EXPANSION", "linked")), reranker_strategy=RerankerStrategy.NONE),
     )
     generator = LLMGenerator()
     judge = LLMCascade([m for m in settings.LLM_CASCADE if m[0] == JUDGE])
